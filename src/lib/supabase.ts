@@ -2,7 +2,9 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { auth } from "@clerk/nextjs/server";
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+// Accept the Project URL with or without a trailing "/rest/v1/" (the API URL
+// Supabase also shows), since the client adds that path itself.
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/(rest\/v1\/?)?$/, "");
 
 // Acts as the signed-in person: Supabase verifies the Clerk session token and
 // row level security decides what they can see.
