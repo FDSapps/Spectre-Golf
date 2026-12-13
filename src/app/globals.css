@@ -959,10 +959,9 @@ button.switch {
 }
 .wx-row {
   display: grid;
-  grid-template-columns: 150px 120px 110px 130px 70px 80px 90px;
   gap: 0 12px;
   align-items: center;
-  min-width: 800px;
+  min-width: 720px;
   padding: 7px 8px;
   font-size: 13px;
 }
@@ -1020,4 +1019,16 @@ button.switch {
 .wx-day > span:first-child {
   padding-left: 16px;
   color: var(--ink-2);
+}
+.wx-line {
+  border-bottom: 1px solid var(--hair);
+}
+.wx-dim {
+  color: var(--ink-3);
+}
+.wx-empty {
+  padding: 14px 8px;
+  font-size: 13px;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--hair);
 }
