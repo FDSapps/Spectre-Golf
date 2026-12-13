@@ -3,6 +3,32 @@
 import { useEffect, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 
+type Base = "satellite" | "map";
+const BASES: Record<
+  Base,
+  { label: string; url: string; options: import("leaflet").TileLayerOptions }
+> = {
+  satellite: {
+    label: "Satellite",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    options: {
+      maxZoom: 20,
+      maxNativeZoom: 19,
+      attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
+    },
+  },
+  // OpenStreetMap draws golf courses: fairways, greens, tees, bunkers, water.
+  map: {
+    label: "Map",
+    url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    options: {
+      maxZoom: 20,
+      maxNativeZoom: 19,
+      attribution: "© OpenStreetMap contributors",
+    },
+  },
+};
+
 export type MapLayer = {
   id: string;
   title: string;
@@ -27,6 +53,10 @@ export function LayoutMap({
   );
   const [open, setOpen] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const [base, setBase] = useState<Base>("satellite");
+  const [ready, setReady] = useState(0); // bumps once the map exists
+  const mapRef = useRef<import("leaflet").Map | null>(null);
+  const tilesRef = useRef<import("leaflet").TileLayer | null>(null);
 
   useEffect(() => {
     if (!center || !box.current) return;
@@ -38,20 +68,28 @@ export function LayoutMap({
         [center.lat, center.lng],
         16,
       );
-      L.tileLayer(
-        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-        {
-          maxZoom: 20,
-          maxNativeZoom: 19,
-          attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
-        },
-      ).addTo(map);
+      mapRef.current = map;
+      setReady((n) => n + 1);
     });
     return () => {
       cancelled = true;
       map?.remove();
+      mapRef.current = null;
+      tilesRef.current = null;
     };
   }, [center]);
+
+  // Swap the background between satellite photos and a drawn street map.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    import("leaflet").then((L) => {
+      if (mapRef.current !== map) return;
+      tilesRef.current?.remove();
+      const b = BASES[base];
+      tilesRef.current = L.tileLayer(b.url, b.options).addTo(map);
+    });
+  }, [base, ready]);
 
   const selected = layers.find((l) => l.id === open);
 
@@ -95,7 +133,26 @@ export function LayoutMap({
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative min-h-[420px] flex-1 bg-[#dfe5eb]">
           {center ? (
-            <div ref={box} className="absolute inset-0" />
+            <>
+              <div ref={box} className="absolute inset-0" />
+              <div
+                role="group"
+                aria-label="Map style"
+                className="absolute right-3 top-3 z-[500] flex rounded-full bg-white p-0.5 text-[12.5px] font-semibold shadow"
+              >
+                {(Object.keys(BASES) as Base[]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={base === k}
+                    onClick={() => setBase(k)}
+                    className={`min-h-[30px] rounded-full px-3 ${base === k ? "bg-[var(--accent)] text-white" : "text-[var(--ink-2)]"}`}
+                  >
+                    {BASES[k].label}
+                  </button>
+                ))}
+              </div>
+            </>
           ) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ink-2)]">
               <span className="font-semibold">
