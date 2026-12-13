@@ -24,6 +24,7 @@ export type SectionCard = {
     empty?: string;
   }[];
   actions?: { label: string; href: string; primary?: boolean }[];
+  open?: { label: string; href: string }; // a pill at the top right that opens the full record
   note?: string;
   avatar?: string; // initials shown on the card, for people
   photoUrl?: string | null; // a photo shown in place of the initials
@@ -222,11 +223,20 @@ export function SectionCards({
                   {card.pill.label}
                 </span>
               )}
+              {card.open && (
+                <Link
+                  href={card.open.href}
+                  className="open-pill ml-auto self-start"
+                >
+                  {card.open.label}
+                  <span aria-hidden>→</span>
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => setOpen(null)}
                 aria-label="Close"
-                className="ml-auto flex h-11 w-11 items-center justify-center rounded-full text-xl text-[var(--ink-3)] hover:bg-[var(--soft)] md:hidden"
+                className={`${card.open ? "" : "ml-auto"} flex h-11 w-11 items-center justify-center rounded-full text-xl text-[var(--ink-3)] hover:bg-[var(--soft)] md:hidden`}
               >
                 ×
               </button>
