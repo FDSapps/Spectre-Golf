@@ -51,15 +51,15 @@ body {
   color: var(--ink-3);
 }
 
-/* Rail items: sky blue cards on navy, solid sky when current. */
+/* Rail items: plain on navy (no outlined boxes), solid sky when current. */
 .rail > a,
 .rail-drawer > a {
   display: flex;
   align-items: center;
   gap: 4px;
   border-radius: 10px;
-  border: 1px solid rgba(86, 182, 240, 0.38);
-  background: rgba(86, 182, 240, 0.16);
+  border: 1px solid transparent;
+  background: transparent;
   color: #d9f0fd;
   font-weight: 500;
   line-height: 1.2;
@@ -81,7 +81,7 @@ body {
 }
 .rail > a:hover,
 .rail-drawer > a:hover {
-  background: rgba(86, 182, 240, 0.28);
+  background: rgba(86, 182, 240, 0.16);
   color: #fff;
 }
 .rail > a.on,

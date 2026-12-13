@@ -7,6 +7,7 @@ import { chatConfigured } from "@/lib/stream";
 import { courseSections, type MemberFacts } from "@/lib/course-sections";
 import type { CoursePermission, CourseRole } from "@/lib/access";
 import { SectionCards } from "@/components/SectionCards";
+import { CourseDetailsEdit } from "@/components/CourseDetailsEdit";
 import { PeopleList } from "@/components/crew/PeopleList";
 import { AddPersonForm } from "@/components/AddPersonForm";
 import { loadCrew } from "@/lib/crew-data";
@@ -17,7 +18,6 @@ import { InlineEditor } from "@/components/InlineEditor";
 import { TurfForm } from "@/components/TurfForm";
 import { saveTurfAction } from "./turf-actions";
 import type { TurfRow } from "@/lib/turf";
-import { CourseForm } from "@/components/CourseForm";
 import { updateCourseAction } from "@/app/clients/actions";
 
 export const dynamic = "force-dynamic";
@@ -57,7 +57,7 @@ export default async function CoursePage({
       db
         .from("courses")
         .select(
-          "id, name, country, holes, timezone, created_at, organization_id, open_months, latitude, longitude",
+          "id, name, country, holes, timezone, created_at, organization_id, open_months, latitude, longitude, address, access",
         )
         .eq("id", courseId)
         .single(),
@@ -105,6 +105,10 @@ export default async function CoursePage({
       createdAt: course.created_at,
       openMonths: course.open_months,
       turf,
+      address: course.address,
+      access: course.access === "private" ? "private" : "public",
+      latitude: course.latitude,
+      longitude: course.longitude,
     },
     members,
     {
@@ -176,13 +180,21 @@ export default async function CoursePage({
           />
         </InlineEditor>
       );
+    // Edit in place: an "Edit" pill at the top right turns the Course and
+    // Location values into boxes.
     const details = cards.find((c) => c.id === "details");
-    if (details)
-      details.extra = (
-        <InlineEditor key="edit" label="Edit settings" startOpen={edit === "1"}>
-          <CourseForm
+    if (details) {
+      const here = `/courses/${courseId}?section=details`;
+      details.open =
+        edit === "1" ? undefined : { label: "Edit", href: `${here}&edit=1` };
+      if (edit === "1") {
+        details.groups = [];
+        details.extra = (
+          <CourseDetailsEdit
+            key="edit"
             action={updateCourseAction.bind(null, courseId)}
             clients={staffView(me) ? (clients ?? []) : undefined}
+            doneHref={here}
             initial={{
               name: course.name,
               clientId: course.organization_id,
@@ -192,12 +204,13 @@ export default async function CoursePage({
               openMonths: course.open_months,
               latitude: course.latitude,
               longitude: course.longitude,
+              address: course.address,
+              access: course.access === "private" ? "private" : "public",
             }}
-            submitLabel="Save"
-            pendingLabel="Saving…"
           />
-        </InlineEditor>
-      );
+        );
+      }
+    }
   }
 
   return (

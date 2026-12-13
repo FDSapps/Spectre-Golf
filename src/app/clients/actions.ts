@@ -47,6 +47,15 @@ function courseFields(form: FormData) {
     yearRound || months.length === 12
       ? null
       : [...new Set(months)].sort((a, b) => a - b);
+  // Address and public/private are only on the course page's editor.
+  const extra: Record<string, unknown> = {};
+  if (form.get("addressShown") === "1") {
+    extra.address =
+      String(form.get("address") ?? "")
+        .trim()
+        .slice(0, 300) || null;
+    extra.access = form.get("access") === "private" ? "private" : "public";
+  }
   return {
     values: {
       name,
@@ -56,6 +65,7 @@ function courseFields(form: FormData) {
       open_months,
       latitude,
       longitude,
+      ...extra,
     },
   };
 }
