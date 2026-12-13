@@ -9,7 +9,9 @@ import {
   MessageList,
   Streami18n,
   useCreateChatClient,
+  WithComponents,
 } from "stream-chat-react";
+import { AttachLabels, CrewAttachmentSelector } from "./CrewAttachmentSelector";
 import "stream-chat-react/css/index.css";
 import "./crew-chat.css";
 import { chatText, type ChatText } from "@/lib/chat-i18n";
@@ -229,6 +231,8 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
         </div>
       ) : active && activeRow ? (
         <div className="crew-chat flex h-full flex-col">
+          <AttachLabels.Provider value={{ photoVideo: t.photoVideo }}>
+          <WithComponents overrides={{ AttachmentSelector: CrewAttachmentSelector }}>
           <Channel channel={active}>
             <div className="flex h-full min-h-0 flex-col">
               <header className="flex items-center gap-3 border-b border-white/10 bg-[var(--navy-deep)] px-3 py-2">
@@ -255,6 +259,8 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
               <MessageComposer audioRecordingEnabled />
             </div>
           </Channel>
+          </WithComponents>
+          </AttachLabels.Provider>
           {sheet === "edit" && (
             <ChannelSheet
               t={t}
