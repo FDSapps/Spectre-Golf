@@ -37,50 +37,106 @@ export function CourseForm({
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const [country, setCountry] = useState(initial?.country ?? "");
+  const [inGroup, setInGroup] = useState(!!initial?.clientId);
   const phoneCountry = findCountry(country)?.code ?? "US";
 
   return (
     <form action={formAction} className="grid gap-3 sm:grid-cols-2">
       <label className="grid gap-1 sm:col-span-2">
         <span className="text-sm text-[var(--ink-2)]">Course name</span>
-        <input name="courseName" required defaultValue={initial?.name} className={field} placeholder="Ridgeview Country Club" />
+        <input
+          name="courseName"
+          required
+          defaultValue={initial?.name}
+          className={field}
+          placeholder="Ridgeview Country Club"
+        />
       </label>
       {clients && (
+        <label className="flex items-center gap-2 sm:col-span-2">
+          <input
+            type="checkbox"
+            checked={inGroup}
+            onChange={(e) => setInGroup(e.target.checked)}
+            className="h-4 w-4"
+          />
+          <span className="text-sm">
+            Part of a larger group (owner, ownership group or management
+            company)
+          </span>
+        </label>
+      )}
+      {clients && inGroup && (
         <label className="grid gap-1 sm:col-span-2">
-          <span className="text-sm text-[var(--ink-2)]">Client (ownership group)</span>
-          <select name="clientId" defaultValue={initial?.clientId ?? ""} className={field}>
-            <option value="">No client yet</option>
+          <span className="text-sm text-[var(--ink-2)]">Which group?</span>
+          <select
+            name="clientId"
+            required
+            defaultValue={initial?.clientId ?? ""}
+            className={field}
+          >
+            <option value="" disabled>
+              Pick a group
+            </option>
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
             ))}
           </select>
+          {clients.length === 0 && (
+            <span className="text-xs text-[var(--ink-3)]">
+              No groups yet. Add one under Clients &amp; Courses, then Clients
+              and groups.
+            </span>
+          )}
         </label>
       )}
       <label className="grid gap-1">
         <span className="text-sm text-[var(--ink-2)]">Country</span>
-        <CountrySelect name="country" defaultValue={initial?.country} className={field} onChange={setCountry} />
+        <CountrySelect
+          name="country"
+          defaultValue={initial?.country}
+          className={field}
+          onChange={setCountry}
+        />
       </label>
       <label className="grid gap-1">
         <span className="text-sm text-[var(--ink-2)]">Holes</span>
-        <input name="holes" type="number" min={1} defaultValue={initial?.holes ?? undefined} className={field} placeholder="18" />
+        <input
+          name="holes"
+          type="number"
+          min={1}
+          defaultValue={initial?.holes ?? undefined}
+          className={field}
+          placeholder="18"
+        />
       </label>
       <label className="grid gap-1 sm:col-span-2">
         <span className="text-sm text-[var(--ink-2)]">Time zone</span>
-        <TimeZoneSelect name="timezone" defaultValue={initial?.timezone ?? undefined} className={field} />
+        <TimeZoneSelect
+          name="timezone"
+          defaultValue={initial?.timezone ?? undefined}
+          className={field}
+        />
       </label>
 
       {withSuperintendent && (
         <>
-          <h3 className="mt-2 font-semibold sm:col-span-2">First superintendent</h3>
+          <h3 className="mt-2 font-semibold sm:col-span-2">
+            First superintendent
+          </h3>
           <label className="grid gap-1 sm:col-span-2">
             <span className="text-sm text-[var(--ink-2)]">Name</span>
             <input name="fullName" required className={field} />
           </label>
           <div className="grid gap-1">
             <span className="text-sm text-[var(--ink-2)]">Phone</span>
-            <PhoneInput key={phoneCountry} name="phone" defaultCountry={phoneCountry} />
+            <PhoneInput
+              key={phoneCountry}
+              name="phone"
+              defaultCountry={phoneCountry}
+            />
           </div>
           <label className="grid gap-1">
             <span className="text-sm text-[var(--ink-2)]">or email</span>
@@ -103,8 +159,16 @@ export function CourseForm({
         <button disabled={pending} className="btn-pri">
           {pending ? pendingLabel : submitLabel}
         </button>
-        {state.error && <p role="alert" className="text-sm text-[var(--bad)]">{state.error}</p>}
-        {state.ok && <p role="status" className="text-sm text-[var(--ok)]">{state.ok}</p>}
+        {state.error && (
+          <p role="alert" className="text-sm text-[var(--bad)]">
+            {state.error}
+          </p>
+        )}
+        {state.ok && (
+          <p role="status" className="text-sm text-[var(--ok)]">
+            {state.ok}
+          </p>
+        )}
       </div>
     </form>
   );

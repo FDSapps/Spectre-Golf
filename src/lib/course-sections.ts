@@ -103,14 +103,6 @@ export function courseSections(
         : { label: "See details", section: "details" },
     });
   }
-  if (opts.isStaff && !course.clientName) {
-    attention.push({
-      title: "No client",
-      detail: "Pick the ownership group this course belongs to.",
-      tone: "warn",
-      go: { label: "Pick", href: `${base}?section=details&edit=1` },
-    });
-  }
   if (
     invited.length > 0 &&
     !(
