@@ -26,7 +26,7 @@ export function AppShell({
   course?: ShellCourse;
   nav: NavItem[];
   // Course | Chat pill in the top bar, for people who can open both.
-  chatSwitch?: { courseHref: string; chatHref: string };
+  chatSwitch?: { courseId: string; courseHref: string; chatHref: string };
   children: React.ReactNode;
 }) {
   const others = (me?.courses ?? []).filter((c) => c.courseId !== course?.id);
