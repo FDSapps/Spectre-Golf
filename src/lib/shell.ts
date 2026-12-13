@@ -74,6 +74,7 @@ export function buildNav(me: Me | null, access?: CourseAccess): NavItem[] {
     if (access.overview) c({ href: base, label: "Course", icon: "course", exact: true });
     if (access.modules) for (const m of MODULES) c({ href: `${base}/${m.slug}`, label: m.short, icon: m.icon });
     if (access.chat) t({ href: `${base}/chat`, label: "Crew Chat", icon: "chat" });
+    if (access.modules) t({ href: `${base}/data`, label: "Data sources", icon: "plug" });
     if (access.people) t({ href: `${base}/people`, label: "People", icon: "people" });
     if (access.settings) t({ href: `${base}/settings`, label: "Settings", icon: "settings" });
   }
