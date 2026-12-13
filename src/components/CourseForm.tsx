@@ -18,6 +18,8 @@ export type CourseValues = {
   holes: number | null;
   timezone: string | null;
   openMonths: number[] | null;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 // New course (with its first superintendent) or a course's settings.
@@ -122,6 +124,25 @@ export function CourseForm({
           defaultValue={initial?.timezone ?? undefined}
           className={field}
         />
+      </label>
+
+      <label className="grid gap-1 sm:col-span-2">
+        <span className="text-sm text-[var(--ink-2)]">Map location</span>
+        <input
+          name="location"
+          defaultValue={
+            initial?.latitude != null && initial?.longitude != null
+              ? `${initial.latitude}, ${initial.longitude}`
+              : ""
+          }
+          className={field}
+          placeholder="26.1420, -81.7948"
+          inputMode="decimal"
+        />
+        <span className="text-xs text-[var(--ink-3)]">
+          In Google Maps, right-click the middle of the course and click the
+          numbers to copy them, then paste here.
+        </span>
       </label>
 
       <fieldset className="grid gap-2 sm:col-span-2">

@@ -402,7 +402,8 @@ body {
 .sec-item:hover {
   background: #d9dee5;
 }
-.sec-item[aria-pressed="true"] {
+.sec-item[aria-pressed="true"],
+.sec-item[data-on="true"] {
   background: #3d4f63;
   border-color: var(--sky);
   color: #fff;
@@ -410,7 +411,8 @@ body {
 .sec-item-sub {
   color: var(--ink-3);
 }
-.sec-item[aria-pressed="true"] .sec-item-sub {
+.sec-item[aria-pressed="true"] .sec-item-sub,
+.sec-item[data-on="true"] .sec-item-sub {
   color: #c9d4df;
 }
 .sec-item-add {
@@ -432,19 +434,24 @@ body {
 .tone-acc {
   color: var(--accent);
 }
-.sec-item[aria-pressed="true"] .tone-ok {
+.sec-item[aria-pressed="true"] .tone-ok,
+.sec-item[data-on="true"] .tone-ok {
   color: #7fe0b0;
 }
-.sec-item[aria-pressed="true"] .tone-warn {
+.sec-item[aria-pressed="true"] .tone-warn,
+.sec-item[data-on="true"] .tone-warn {
   color: #f3c46b;
 }
-.sec-item[aria-pressed="true"] .tone-bad {
+.sec-item[aria-pressed="true"] .tone-bad,
+.sec-item[data-on="true"] .tone-bad {
   color: #ff9ea3;
 }
-.sec-item[aria-pressed="true"] .tone-wait {
+.sec-item[aria-pressed="true"] .tone-wait,
+.sec-item[data-on="true"] .tone-wait {
   color: #dbe3ea;
 }
-.sec-item[aria-pressed="true"] .tone-acc {
+.sec-item[aria-pressed="true"] .tone-acc,
+.sec-item[data-on="true"] .tone-acc {
   color: #9fd6f7;
 }
 
@@ -576,4 +583,9 @@ body {
   min-height: 32px;
   padding: 4px 8px;
   font-size: 13px;
+}
+button.switch {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
 }

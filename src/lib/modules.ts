@@ -433,9 +433,9 @@ export const MODULES: CourseModule[] = [
     blurb: "Leaf tissue lab results: N, K, Ca, Mg and micronutrients.",
   },
   {
-    key: "budget",
-    slug: "budget",
-    label: "Budget",
+    key: "finance",
+    slug: "finance",
+    label: "Finance",
     sources: ["Budget spreadsheet or accounting export"],
     cards: [
       {
@@ -469,7 +469,7 @@ export const MODULES: CourseModule[] = [
         details: ["Topdressing sand", "Bunker sand", "Seed and sod", "Other"],
       },
     ],
-    short: "Budget",
+    short: "Finance",
     icon: "budget",
     blurb: "Year to date spend against plan, by category.",
   },
@@ -659,6 +659,32 @@ export const MODULES: CourseModule[] = [
     blurb: "Course work, sprays, cultural practices, events and closures.",
   },
 ];
+
+// The course rail (Michael, Dec 13 2026). Layout is its own map page; the
+// other modules keep their pages but are off the rail for now.
+export const RAIL = [
+  "intelligence",
+  "schedules",
+  "layout",
+  "integrations",
+  "weather",
+  "fertility",
+  "finance",
+  "equipment",
+  "inventory",
+] as const;
+
+export const LAYOUT_MODULE = {
+  slug: "layout",
+  short: "Layout",
+  icon: "map" as IconName,
+};
+// Integrations is the data sources page (connections and file imports).
+export const INTEGRATIONS_MODULE = {
+  slug: "data",
+  short: "Integrations",
+  icon: "plug" as IconName,
+};
 
 export const findModule = (slug: string) =>
   MODULES.find((m) => m.slug === slug);

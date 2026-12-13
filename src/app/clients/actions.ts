@@ -29,6 +29,20 @@ function courseFields(form: FormData) {
     return {
       error: "Pick the months the course is open, or tick Open all year.",
     };
+  // Map location: "26.1420, -81.7948" as Google Maps copies it.
+  const locRaw = String(form.get("location") ?? "").trim();
+  let latitude: number | null = null;
+  let longitude: number | null = null;
+  if (locRaw) {
+    const m = /^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/.exec(locRaw);
+    if (!m || Math.abs(Number(m[1])) > 90 || Math.abs(Number(m[2])) > 180)
+      return {
+        error:
+          "Map location should look like 26.1420, -81.7948 (latitude, longitude).",
+      };
+    latitude = Number(m[1]);
+    longitude = Number(m[2]);
+  }
   const open_months =
     yearRound || months.length === 12
       ? null
@@ -40,6 +54,8 @@ function courseFields(form: FormData) {
       timezone,
       holes,
       open_months,
+      latitude,
+      longitude,
     },
   };
 }

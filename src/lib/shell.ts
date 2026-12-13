@@ -7,7 +7,12 @@ import {
 } from "@/lib/access";
 import { staffView, type Me } from "@/lib/people";
 import type { NavItem } from "@/components/shell/nav";
-import { MODULES } from "@/lib/modules";
+import {
+  INTEGRATIONS_MODULE,
+  LAYOUT_MODULE,
+  MODULES,
+  RAIL,
+} from "@/lib/modules";
 
 export type ShellCourse = {
   id: string;
@@ -115,8 +120,15 @@ export function buildNav(me: Me | null, access?: CourseAccess): NavItem[] {
     if (access.overview)
       c({ href: base, label: "Course", icon: "course", exact: true });
     if (access.modules)
-      for (const m of MODULES)
-        c({ href: `${base}/${m.slug}`, label: m.short, icon: m.icon });
+      for (const slug of RAIL) {
+        const m =
+          slug === "layout"
+            ? LAYOUT_MODULE
+            : slug === "integrations"
+              ? INTEGRATIONS_MODULE
+              : MODULES.find((x) => x.slug === slug);
+        if (m) c({ href: `${base}/${m.slug}`, label: m.short, icon: m.icon });
+      }
     // Crew Chat, People and Data sources open from the course page's cards
     // (and chat from the top bar's Course | Chat pill). Crew, who have no
     // course page, keep Crew Chat here.

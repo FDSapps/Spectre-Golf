@@ -52,7 +52,7 @@ export default async function CoursePage({
       db
         .from("courses")
         .select(
-          "id, name, country, holes, timezone, created_at, organization_id, open_months",
+          "id, name, country, holes, timezone, created_at, organization_id, open_months, latitude, longitude",
         )
         .eq("id", courseId)
         .single(),
@@ -148,6 +148,8 @@ export default async function CoursePage({
               holes: course.holes,
               timezone: course.timezone,
               openMonths: course.open_months,
+              latitude: course.latitude,
+              longitude: course.longitude,
             }}
             submitLabel="Save"
             pendingLabel="Saving…"
