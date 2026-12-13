@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
+import type { CountryCode } from "libphonenumber-js/min";
 import { LANGUAGES } from "@/lib/i18n";
+import { PhoneInput } from "@/components/PhoneInput";
 import { ROLE_LABELS, type CourseRole } from "@/lib/access";
 import type { FormState } from "@/app/courses/[courseId]/people/actions";
 
@@ -12,11 +14,13 @@ export function AddPersonForm({
   roles,
   defaultRole = "crew",
   submitLabel = "Add person",
+  defaultCountry = "US",
 }: {
   action: (prev: FormState, form: FormData) => Promise<FormState>;
   roles: CourseRole[];
   defaultRole?: CourseRole;
   submitLabel?: string;
+  defaultCountry?: CountryCode;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
@@ -25,10 +29,10 @@ export function AddPersonForm({
         <span className="text-sm text-[var(--ink-2)]">Name</span>
         <input name="fullName" required className={field} placeholder="Somchai Prasert" />
       </label>
-      <label className="grid gap-1">
-        <span className="text-sm text-[var(--ink-2)]">Phone (with country code)</span>
-        <input name="phone" type="tel" className={field} placeholder="+66 81 234 5678" />
-      </label>
+      <div className="grid gap-1">
+        <span className="text-sm text-[var(--ink-2)]">Phone</span>
+        <PhoneInput key={state.ok ?? ""} name="phone" defaultCountry={defaultCountry} />
+      </div>
       <label className="grid gap-1">
         <span className="text-sm text-[var(--ink-2)]">or email</span>
         <input name="email" type="email" className={field} placeholder="name@course.com" />

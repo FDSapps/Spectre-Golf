@@ -3,6 +3,7 @@ import { SignOutButton } from "@clerk/nextjs";
 import { ROLE_LABELS } from "@/lib/access";
 import type { Me } from "@/lib/people";
 import type { ShellCourse } from "@/lib/shell";
+import { courseDate } from "@/lib/timezones";
 import { Dropdown } from "./Dropdown";
 import { Icon } from "./icons";
 import { Brand, PhoneMenu, Rail } from "./Nav";
@@ -24,12 +25,7 @@ export function AppShell({
 }) {
   const others = (me?.courses ?? []).filter((c) => c.courseId !== course?.id);
   const role = course && me?.courses.find((c) => c.courseId === course.id)?.role;
-  const today = new Date().toLocaleDateString("en-US", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: course?.timezone || undefined,
-  });
+  const today = courseDate(course?.timezone);
 
   return (
     <div className="shell flex h-dvh flex-col bg-[var(--ground)] text-[var(--ink)]">
@@ -53,8 +49,8 @@ export function AppShell({
                   </Link>
                 ))}
                 {me?.isStaff && (
-                  <Link href="/admin" className="menu-item text-[var(--accent)]">
-                    All courses
+                  <Link href="/clients" className="menu-item text-[var(--accent)]">
+                    All clients and courses
                   </Link>
                 )}
               </div>

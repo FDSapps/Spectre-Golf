@@ -8,6 +8,7 @@ import {
   type CourseRole,
 } from "@/lib/access";
 import { AddPersonForm } from "@/components/AddPersonForm";
+import { findCountry } from "@/lib/countries";
 import { addPersonAction, setPermissionAction, setStatusAction } from "./actions";
 
 // Extra permissions worth offering per role (what the role doesn't already have).
@@ -26,7 +27,7 @@ export default async function PeoplePage({ params }: { params: Promise<{ courseI
   const { courseId } = await params;
   const db = await supabaseForUser();
 
-  const { data: course } = await db.from("courses").select("id, name").eq("id", courseId).maybeSingle();
+  const { data: course } = await db.from("courses").select("id, name, country").eq("id", courseId).maybeSingle();
   if (!course) notFound();
 
   const [{ data: canAdd }, { data: isStaff }, { data: rows }, { data: grants }] = await Promise.all([
@@ -60,7 +61,7 @@ export default async function PeoplePage({ params }: { params: Promise<{ courseI
       {canAdd && (
         <section className="card mt-5 p-5">
           <h2 className="mb-4 text-[15px] font-semibold">Add someone</h2>
-          <AddPersonForm action={addPersonAction.bind(null, courseId)} roles={roles} />
+          <AddPersonForm action={addPersonAction.bind(null, courseId)} roles={roles} defaultCountry={findCountry(course.country)?.code} />
         </section>
       )}
 

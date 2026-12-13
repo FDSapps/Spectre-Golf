@@ -1,0 +1,111 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { LANGUAGES } from "@/lib/i18n";
+import { findCountry } from "@/lib/countries";
+import type { FormState } from "@/app/clients/actions";
+import { CountrySelect } from "@/components/CountrySelect";
+import { PhoneInput } from "@/components/PhoneInput";
+import { TimeZoneSelect } from "@/components/TimeZoneSelect";
+
+const field = "field w-full placeholder:text-[var(--ink-3)]";
+
+export type CourseValues = {
+  name: string;
+  clientId: string | null;
+  country: string | null;
+  holes: number | null;
+  timezone: string | null;
+};
+
+// New course (with its first superintendent) or a course's settings.
+// The client picker only shows when `clients` is given (Spectre staff).
+export function CourseForm({
+  action,
+  clients,
+  initial,
+  withSuperintendent = false,
+  submitLabel,
+  pendingLabel,
+}: {
+  action: (prev: FormState, form: FormData) => Promise<FormState>;
+  clients?: { id: string; name: string }[];
+  initial?: Partial<CourseValues>;
+  withSuperintendent?: boolean;
+  submitLabel: string;
+  pendingLabel: string;
+}) {
+  const [state, formAction, pending] = useActionState(action, {});
+  const [country, setCountry] = useState(initial?.country ?? "");
+  const phoneCountry = findCountry(country)?.code ?? "US";
+
+  return (
+    <form action={formAction} className="grid gap-3 sm:grid-cols-2">
+      <label className="grid gap-1 sm:col-span-2">
+        <span className="text-sm text-[var(--ink-2)]">Course name</span>
+        <input name="courseName" required defaultValue={initial?.name} className={field} placeholder="Ridgeview Country Club" />
+      </label>
+      {clients && (
+        <label className="grid gap-1 sm:col-span-2">
+          <span className="text-sm text-[var(--ink-2)]">Client (ownership group)</span>
+          <select name="clientId" defaultValue={initial?.clientId ?? ""} className={field}>
+            <option value="">No client yet</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label className="grid gap-1">
+        <span className="text-sm text-[var(--ink-2)]">Country</span>
+        <CountrySelect name="country" defaultValue={initial?.country} className={field} onChange={setCountry} />
+      </label>
+      <label className="grid gap-1">
+        <span className="text-sm text-[var(--ink-2)]">Holes</span>
+        <input name="holes" type="number" min={1} defaultValue={initial?.holes ?? undefined} className={field} placeholder="18" />
+      </label>
+      <label className="grid gap-1 sm:col-span-2">
+        <span className="text-sm text-[var(--ink-2)]">Time zone</span>
+        <TimeZoneSelect name="timezone" defaultValue={initial?.timezone ?? undefined} className={field} />
+      </label>
+
+      {withSuperintendent && (
+        <>
+          <h3 className="mt-2 font-semibold sm:col-span-2">First superintendent</h3>
+          <label className="grid gap-1 sm:col-span-2">
+            <span className="text-sm text-[var(--ink-2)]">Name</span>
+            <input name="fullName" required className={field} />
+          </label>
+          <div className="grid gap-1">
+            <span className="text-sm text-[var(--ink-2)]">Phone</span>
+            <PhoneInput key={phoneCountry} name="phone" defaultCountry={phoneCountry} />
+          </div>
+          <label className="grid gap-1">
+            <span className="text-sm text-[var(--ink-2)]">or email</span>
+            <input name="email" type="email" className={field} />
+          </label>
+          <label className="grid gap-1">
+            <span className="text-sm text-[var(--ink-2)]">Language</span>
+            <select name="language" className={field} defaultValue="en">
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+        <button disabled={pending} className="btn-pri">
+          {pending ? pendingLabel : submitLabel}
+        </button>
+        {state.error && <p role="alert" className="text-sm text-[var(--bad)]">{state.error}</p>}
+        {state.ok && <p role="status" className="text-sm text-[var(--ok)]">{state.ok}</p>}
+      </div>
+    </form>
+  );
+}

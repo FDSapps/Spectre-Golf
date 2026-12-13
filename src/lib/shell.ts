@@ -11,6 +11,7 @@ export type CourseAccess = {
   role: CourseRole | null; // null: Spectre staff who isn't a member here
   chat: boolean;
   people: boolean;
+  settings: boolean;
 };
 
 // What the signed-in person can open at one course. Null when the course
@@ -28,7 +29,7 @@ export async function getCourseAccess(me: Me, courseId: string): Promise<CourseA
   ]);
   if (!course) return null;
 
-  if (!membership) return { course, role: null, chat: true, people: true };
+  if (!membership) return { course, role: null, chat: true, people: true, settings: true };
 
   const perms = effectivePermissions(
     membership.role,
@@ -40,6 +41,7 @@ export async function getCourseAccess(me: Me, courseId: string): Promise<CourseA
     // Same rule as inChat() in chat-rules: owners/GMs only with "See crew chat".
     chat: membership.role !== "owner_gm" || perms.has("view_crew_chat"),
     people: perms.has("add_people"),
+    settings: perms.has("manage_course"),
   };
 }
 
@@ -57,7 +59,11 @@ export function buildNav(me: Me | null, access?: CourseAccess): NavItem[] {
     const base = `/courses/${access.course.id}`;
     if (access.chat) items.push({ href: `${base}/chat`, label: "Crew Chat", icon: "chat" });
     if (access.people) items.push({ href: `${base}/people`, label: "People", icon: "people" });
+    if (access.settings) items.push({ href: `${base}/settings`, label: "Course settings", icon: "settings" });
   }
-  if (me?.isStaff) items.push({ href: "/admin", label: "Spectre staff", icon: "admin" });
+  if (me?.isStaff) {
+    items.push({ href: "/clients", label: "Clients & Courses", icon: "clients" });
+    items.push({ href: "/admin", label: "Spectre staff", icon: "admin" });
+  }
   return items;
 }
