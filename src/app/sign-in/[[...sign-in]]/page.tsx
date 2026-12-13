@@ -3,17 +3,21 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSignIn } from "@clerk/nextjs";
+import type { CountryCode } from "libphonenumber-js/min";
 import { LANGUAGES, SIGN_IN_TEXT, type Lang } from "@/lib/i18n";
+import { PhoneInput } from "@/components/PhoneInput";
 
 type Mode = "phone" | "email";
 type ClerkErr = { code?: string; message?: string; longMessage?: string } | null | undefined;
 
 const LANG_KEY = "spectre.lang";
+const COUNTRY_KEY = "spectre.phoneCountry";
 
 export default function SignInPage() {
   const router = useRouter();
   const { signIn } = useSignIn();
   const [lang, setLang] = useState<Lang>("en");
+  const [country, setCountry] = useState<CountryCode>("US");
   const [mode, setMode] = useState<Mode>("phone");
   const [value, setValue] = useState("");
   const [step, setStep] = useState<"identify" | "code">("identify");
@@ -28,6 +32,8 @@ export default function SignInPage() {
     try {
       const saved = localStorage.getItem(LANG_KEY) as Lang | null;
       if (saved && saved in SIGN_IN_TEXT) setLang(saved);
+      const savedCountry = localStorage.getItem(COUNTRY_KEY) as CountryCode | null;
+      if (savedCountry) setCountry(savedCountry);
     } catch {}
   }, []);
 
@@ -43,6 +49,13 @@ export default function SignInPage() {
     setLang(l);
     try {
       localStorage.setItem(LANG_KEY, l);
+    } catch {}
+  }
+
+  // Remembers the phone's country for next time (crew often share a phone).
+  function pickCountry(c: CountryCode) {
+    try {
+      localStorage.setItem(COUNTRY_KEY, c);
     } catch {}
   }
 
@@ -162,15 +175,28 @@ export default function SignInPage() {
                 </button>
               ))}
             </div>
-            <input
-              aria-label={mode === "phone" ? t.phone : t.email}
-              type={mode === "phone" ? "tel" : "email"}
-              autoComplete={mode === "phone" ? "tel" : "email"}
-              placeholder={mode === "phone" ? "+1 512 555 0100" : "you@course.com"}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              className="min-h-[50px] w-full rounded-xl border border-[#2b4a72] bg-[var(--navy-deep)] px-4 text-base text-white placeholder:text-[#6f87a6]"
-            />
+            {mode === "phone" ? (
+              <div className="[&>div]:min-h-[50px] [&>div]:rounded-xl">
+                <PhoneInput
+                  key={country}
+                  dark
+                  defaultCountry={country}
+                  inputLabel={t.phone}
+                  onChange={setValue}
+                  onCountryChange={pickCountry}
+                />
+              </div>
+            ) : (
+              <input
+                aria-label={t.email}
+                type="email"
+                autoComplete="email"
+                placeholder="you@course.com"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                className="min-h-[50px] w-full rounded-xl border border-[#2b4a72] bg-[var(--navy-deep)] px-4 text-base text-white placeholder:text-[#6f87a6]"
+              />
+            )}
             <p role="alert" className="mt-2 min-h-5 text-sm text-red-300">{error}</p>
             <button
               disabled={busy}

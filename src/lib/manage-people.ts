@@ -105,7 +105,7 @@ export async function addPersonToCourse(courseId: string, input: NewPerson): Pro
 // Finds or creates the Clerk account for a Spectre person. Their phone and
 // email are marked verified, since a Spectre staff member or superintendent
 // vouched for them; sign-in still proves they hold the phone or inbox.
-async function ensureClerkUser(personId: string, fullName: string, phone: string | null, email: string | null) {
+export async function ensureClerkUser(personId: string, fullName: string, phone: string | null, email: string | null) {
   const clerk = await clerkClient();
   const found = await clerk.users.getUserList({
     ...(phone ? { phoneNumber: [phone] } : {}),
@@ -181,7 +181,32 @@ export async function setExtraPermission(
   }
 }
 
-function explainDbError(err: { code?: string; message: string }) {
+// Keeps a person's Clerk sign-in details in step after their phone or email
+// changes in Spectre: adds the new one (marked verified) and removes the old.
+export async function syncClerkContact(
+  clerkUserId: string,
+  before: { phone: string | null; email: string | null },
+  after: { phone: string | null; email: string | null },
+) {
+  const clerk = await clerkClient();
+  const user = await clerk.users.getUser(clerkUserId);
+  if (after.phone !== before.phone) {
+    if (after.phone && !user.phoneNumbers.some((p) => p.phoneNumber === after.phone)) {
+      await clerk.phoneNumbers.createPhoneNumber({ userId: clerkUserId, phoneNumber: after.phone, verified: true, primary: true });
+    }
+    for (const p of user.phoneNumbers) if (p.phoneNumber === before.phone) await clerk.phoneNumbers.deletePhoneNumber(p.id);
+  }
+  if (after.email !== before.email) {
+    if (after.email && !user.emailAddresses.some((e) => e.emailAddress.toLowerCase() === after.email)) {
+      await clerk.emailAddresses.createEmailAddress({ userId: clerkUserId, emailAddress: after.email, verified: true, primary: true });
+    }
+    for (const e of user.emailAddresses) {
+      if (before.email && e.emailAddress.toLowerCase() === before.email) await clerk.emailAddresses.deleteEmailAddress(e.id);
+    }
+  }
+}
+
+export function explainDbError(err: { code?: string; message: string }) {
   if (err.code === "42501") return new ManageError("You don't have permission to do that.");
   if (err.code === "23505") return new ManageError("Someone with that phone number or email is already in Spectre.");
   if (err.code === "23514") return new ManageError("Check the phone number and email.");

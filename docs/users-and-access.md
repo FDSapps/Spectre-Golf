@@ -59,3 +59,9 @@ Any course permission can be granted to one person at one course on top of their
 - **Anyone with Add people** uses the course's people page to add assistants, owners/GMs and crew, deactivate or reactivate them, and grant extra permissions.
 - Adding someone creates their Clerk account straight away (phone or email marked verified), so they can sign in immediately. If they are already in Spectre at another course, they are added to this course instead of being duplicated.
 - Deactivating someone at their last active course also locks their Clerk account; reactivating unlocks it.
+
+## Screens for Spectre staff (Dec 13 2026)
+- **Spectre staff** (`/admin`): only Spectre staff. Add someone to staff (an existing Spectre person is promoted), edit their name, phone, email and language (sign-in details follow), or remove them from staff. Nobody can remove themselves.
+- **Clients & Courses** (`/clients`): clients are ownership groups (the `organizations` table); each client lists its courses. Add clients, rename them, and add courses with their first superintendent.
+- **Course settings** (`/courses/<id>/settings`): Spectre staff and anyone with "Edit course settings". Only staff can move a course to another client.
+- Phone boxes have a country picker that adds the country code; time zones are picked from a list.

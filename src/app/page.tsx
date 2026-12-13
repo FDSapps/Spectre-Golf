@@ -51,8 +51,8 @@ export default async function Home() {
             {me.courses.length === 0 && me.isStaff && (
               <p className="mt-4 text-[var(--ink-2)]">
                 You&apos;re not a member of any course. Open{" "}
-                <Link href="/admin" className="text-[var(--accent)] underline">
-                  Spectre staff
+                <Link href="/clients" className="text-[var(--accent)] underline">
+                  Clients &amp; Courses
                 </Link>{" "}
                 to see every course.
               </p>
