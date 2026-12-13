@@ -633,3 +633,85 @@ button.switch {
 .leaflet-tooltip.hole-label::before {
   display: none;
 }
+
+/* Annual program grid: a row per task, a column per week. */
+.program-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12.5px;
+  min-width: 100%;
+}
+.program-grid th,
+.program-grid td {
+  padding: 0;
+  border-bottom: 1px solid var(--hair);
+}
+.program-grid .pg-name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--panel);
+  min-width: 220px;
+  max-width: 220px;
+  padding: 6px 10px;
+  text-align: left;
+  font-weight: 500;
+  border-right: 1px solid var(--hair);
+}
+.program-grid thead th {
+  background: #f4f6f8;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.program-grid .pg-month {
+  padding: 4px 0;
+  text-align: left;
+  padding-left: 4px;
+  border-left: 1px solid var(--hair);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.program-grid .pg-week {
+  width: 16px;
+  min-width: 16px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  padding: 2px 0;
+}
+.program-grid .pg-week.is-now {
+  color: var(--accent);
+  font-weight: 700;
+}
+.program-grid .pg-total {
+  padding: 0 10px;
+  text-align: right;
+  min-width: 52px;
+  border-left: 1px solid var(--hair);
+}
+.program-grid .pg-cell {
+  width: 16px;
+  min-width: 16px;
+  height: 28px;
+}
+.program-grid .pg-cell button {
+  display: block;
+  width: 100%;
+  height: 28px;
+  border-right: 1px solid color-mix(in srgb, var(--hair) 60%, transparent);
+}
+.program-grid .pg-cell button:not(:disabled):hover {
+  outline: 2px solid var(--accent-line, var(--accent));
+  outline-offset: -2px;
+}
+.program-grid .pg-cell.is-closed button:not([aria-pressed="true"]),
+.pg-closed-key {
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--hair) 3px 4px);
+}
+.program-grid .pg-cell.is-now {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.program-grid tr.is-sel .pg-name {
+  background: #e8f3fb;
+}
