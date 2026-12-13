@@ -9,6 +9,9 @@ import type { CoursePermission, CourseRole } from "@/lib/access";
 import { SectionCards } from "@/components/SectionCards";
 import { PasskeyOffer } from "@/components/PasskeyOffer";
 import { InlineEditor } from "@/components/InlineEditor";
+import { TurfForm } from "@/components/TurfForm";
+import { saveTurfAction } from "./turf-actions";
+import type { TurfRow } from "@/lib/turf";
 import { CourseForm } from "@/components/CourseForm";
 import { updateCourseAction } from "@/app/clients/actions";
 
@@ -49,7 +52,7 @@ export default async function CoursePage({
       db
         .from("courses")
         .select(
-          "id, name, country, holes, timezone, created_at, organization_id",
+          "id, name, country, holes, timezone, created_at, organization_id, open_months",
         )
         .eq("id", courseId)
         .single(),
@@ -80,6 +83,12 @@ export default async function CoursePage({
     }),
   );
 
+  const { data: turfRows } = await db
+    .from("course_turf")
+    .select("hole, feature, turf_type")
+    .eq("course_id", courseId);
+  const turf = (turfRows ?? []) as TurfRow[];
+
   const { attention, cards } = courseSections(
     {
       id: course.id,
@@ -89,6 +98,8 @@ export default async function CoursePage({
       timezone: course.timezone,
       clientName: access.course.clientName,
       createdAt: course.created_at,
+      openMonths: course.open_months,
+      turf,
     },
     members,
     {
@@ -108,6 +119,21 @@ export default async function CoursePage({
           .select("id, name")
           .order("name")
       : { data: null };
+    const turfCard = cards.find((c) => c.id === "turf");
+    if (turfCard)
+      turfCard.extra = (
+        <InlineEditor
+          key="edit-turf"
+          label="Edit turf"
+          startOpen={edit === "turf"}
+        >
+          <TurfForm
+            action={saveTurfAction.bind(null, courseId)}
+            holes={course.holes ?? 18}
+            rows={turf}
+          />
+        </InlineEditor>
+      );
     const details = cards.find((c) => c.id === "details");
     if (details)
       details.extra = (
@@ -121,6 +147,7 @@ export default async function CoursePage({
               country: course.country,
               holes: course.holes,
               timezone: course.timezone,
+              openMonths: course.open_months,
             }}
             submitLabel="Save"
             pendingLabel="Saving…"

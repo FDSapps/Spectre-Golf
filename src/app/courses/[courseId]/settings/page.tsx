@@ -23,7 +23,7 @@ export default async function CourseSettingsPage({
   const [{ data: course }, { data: clients }] = await Promise.all([
     db
       .from("courses")
-      .select("name, country, holes, timezone, organization_id")
+      .select("name, country, holes, timezone, organization_id, open_months")
       .eq("id", courseId)
       .maybeSingle(),
     staffView(me)
@@ -46,6 +46,7 @@ export default async function CourseSettingsPage({
             country: course.country,
             holes: course.holes,
             timezone: course.timezone,
+            openMonths: course.open_months,
           }}
           submitLabel="Save"
           pendingLabel="Saving…"

@@ -10,6 +10,7 @@ import {
 import { isValidTimeZone } from "@/lib/timezones";
 import type { Attention, SectionCard } from "@/components/SectionCards";
 import { SOURCES } from "@/lib/data-sources";
+import { TURF_FEATURES, seasonLabel, turfFor, type TurfRow } from "@/lib/turf";
 
 export type CourseFacts = {
   id: string;
@@ -19,6 +20,8 @@ export type CourseFacts = {
   timezone: string | null;
   clientName: string | null;
   createdAt: string;
+  openMonths: number[] | null;
+  turf: TurfRow[];
 };
 export type MemberFacts = {
   personId: string;
@@ -140,7 +143,7 @@ export function courseSections(
       facts: [
         { k: "Country", v: course.country },
         { k: "Holes", v: course.holes ? String(course.holes) : null },
-        { k: "Time zone", v: course.timezone },
+        { k: "Season", v: seasonLabel(course.openMonths) },
       ],
       more: "Details ›",
       groups: [
@@ -152,11 +155,13 @@ export function courseSections(
             { k: "Country", v: course.country },
             { k: "Holes", v: course.holes ? String(course.holes) : null },
             { k: "Time zone", v: course.timezone },
+            { k: "Golf season", v: seasonLabel(course.openMonths) },
             { k: "In Spectre since", v: date(course.createdAt) },
           ],
         },
       ],
     },
+    turfCard(course),
     {
       id: "people",
       title: "People",
@@ -279,4 +284,49 @@ export function courseSections(
   ];
 
   return { attention, cards };
+}
+
+// Grass types: course-wide per feature, and a hole-by-hole table once any
+// hole differs.
+function turfCard(course: CourseFacts): SectionCard {
+  const defaults = TURF_FEATURES.map((f) => ({
+    k: f.label,
+    v: turfFor(course.turf, 0, f.key),
+  }));
+  const set = defaults.filter((d) => d.v).length;
+  const holes = course.holes ?? 18;
+  const differs = course.turf.some((r) => r.hole > 0);
+  return {
+    id: "turf",
+    title: "Turf",
+    pill: set
+      ? { label: differs ? "By hole" : "Set", tone: "ok" }
+      : { label: "Not set", tone: "wait" },
+    facts: defaults.filter((d) => ["Fairway", "Green"].includes(d.k)),
+    groups: [{ title: "Every hole", fields: defaults }],
+    tables: differs
+      ? [
+          {
+            title: "Holes that differ",
+            head: ["Hole", ...TURF_FEATURES.map((f) => f.label)],
+            rows: [
+              ...new Set(
+                course.turf
+                  .filter((r) => r.hole > 0 && r.hole <= holes)
+                  .map((r) => r.hole),
+              ),
+            ]
+              .sort((a, b) => a - b)
+              .map((h) => [
+                String(h),
+                ...TURF_FEATURES.map(
+                  (f) =>
+                    course.turf.find((r) => r.hole === h && r.feature === f.key)
+                      ?.turf_type ?? "Same",
+                ),
+              ]),
+          },
+        ]
+      : [],
+  };
 }
