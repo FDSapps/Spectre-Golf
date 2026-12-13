@@ -36,7 +36,7 @@ function stream(): StreamClient {
 
 // A short-lived token that lets one person's phone connect to Stream as them.
 export function chatTokenFor(personId: string): string {
-  return stream().generateUserToken({ user_id: personId, validity_in_seconds: 60 * 60 * 4 });
+  return stream().generateUserToken({ user_id: personId, validity_in_seconds: 60 * 60 });
 }
 
 export async function loadRoster(courseId: string): Promise<RosterMember[]> {
@@ -200,6 +200,21 @@ export async function syncCourseChat(
     for (const id of overseers) want.add(id);
     for (const s of staff) want.add(s.personId);
     await setMembers(team.id, want, keep);
+  }
+
+  // Deactivated people also leave their private conversations at this course.
+  const gone = roster.filter((m) => m.status === "deactivated").map((m) => m.personId);
+  if (gone.length) {
+    const res = await stream().chat.queryChannels({
+      filter_conditions: { type: CHANNEL_TYPE, course_id: courseId, kind: "dm", members: { $in: gone } },
+      limit: 30,
+      state: false,
+    });
+    for (const c of res.channels) {
+      if (!c.channel || channelCustom(c.channel).course_id !== courseId) continue;
+      const leave = gone.filter((id) => (c.members ?? []).some((m) => m.user_id === id));
+      if (leave.length) await stream().chat.channel(CHANNEL_TYPE, c.channel.id).update({ remove_members: leave });
+    }
   }
 
   lastSync.set(courseId, Date.now());
