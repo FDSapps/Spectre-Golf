@@ -19,7 +19,19 @@ export default async function CourseLayout({
   if (!access) notFound();
 
   return (
-    <AppShell me={me} course={access.course} nav={buildNav(me, access)}>
+    <AppShell
+      me={me}
+      course={access.course}
+      nav={buildNav(me, access)}
+      chatSwitch={
+        access.overview && access.chat
+          ? {
+              courseHref: `/courses/${courseId}`,
+              chatHref: `/courses/${courseId}/chat`,
+            }
+          : undefined
+      }
+    >
       {children}
     </AppShell>
   );
