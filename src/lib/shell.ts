@@ -3,6 +3,7 @@ import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
 import { effectivePermissions, type CoursePermission, type CourseRole } from "@/lib/access";
 import type { Me } from "@/lib/people";
 import type { NavItem } from "@/components/shell/nav";
+import { MODULES } from "@/lib/modules";
 
 export type ShellCourse = {
   id: string;
@@ -16,6 +17,7 @@ export type CourseAccess = {
   course: ShellCourse;
   role: CourseRole | null; // null: Spectre staff who isn't a member here
   overview: boolean; // the course page (everyone but crew)
+  modules: boolean; // Intelligence, Weather, ... (needs "See reports and dashboards")
   chat: boolean;
   people: boolean;
   settings: boolean;
@@ -38,7 +40,7 @@ export async function getCourseAccess(me: Me, courseId: string): Promise<CourseA
   const org = row.organizations as unknown as { name: string } | null;
   const course: ShellCourse = { id: row.id, name: row.name, holes: row.holes, timezone: row.timezone, clientName: org?.name ?? null };
 
-  if (!membership) return { course, role: null, overview: true, chat: true, people: true, settings: true };
+  if (!membership) return { course, role: null, overview: true, modules: true, chat: true, people: true, settings: true };
 
   const perms = effectivePermissions(
     membership.role,
@@ -48,6 +50,7 @@ export async function getCourseAccess(me: Me, courseId: string): Promise<CourseA
     course,
     role: membership.role,
     overview: membership.role !== "crew",
+    modules: membership.role !== "crew" && perms.has("view_reports"),
     // Same rule as inChat() in chat-rules: owners/GMs only with "See crew chat".
     chat: membership.role !== "owner_gm" || perms.has("view_crew_chat"),
     people: perms.has("add_people"),
@@ -60,18 +63,19 @@ export function chatOnly(me: Me): boolean {
   return !me.isStaff && me.courses.length > 0 && me.courses.every((c) => c.role === "crew");
 }
 
-// The rail, in order. Inside a course: that course's places first, then the
-// way back out. Module pages from the mockup (Intelligence, Ground Sensors,
-// ...) join the course group as each one is built.
+// The rail, in order. Inside a course: the course and its modules (in the
+// mockup's order), then its chat, people and settings, then the way back out.
 export function buildNav(me: Me | null, access?: CourseAccess): NavItem[] {
   const items: NavItem[] = [];
   if (access) {
     const base = `/courses/${access.course.id}`;
     const c = (item: Omit<NavItem, "group">) => items.push({ ...item, group: "course" });
+    const t = (item: Omit<NavItem, "group">) => items.push({ ...item, group: "tools" });
     if (access.overview) c({ href: base, label: "Course", icon: "course", exact: true });
-    if (access.chat) c({ href: `${base}/chat`, label: "Crew Chat", icon: "chat" });
-    if (access.people) c({ href: `${base}/people`, label: "People", icon: "people" });
-    if (access.settings) c({ href: `${base}/settings`, label: "Settings", icon: "settings" });
+    if (access.modules) for (const m of MODULES) c({ href: `${base}/${m.slug}`, label: m.short, icon: m.icon });
+    if (access.chat) t({ href: `${base}/chat`, label: "Crew Chat", icon: "chat" });
+    if (access.people) t({ href: `${base}/people`, label: "People", icon: "people" });
+    if (access.settings) t({ href: `${base}/settings`, label: "Settings", icon: "settings" });
   }
   const g = (item: Omit<NavItem, "group">) => items.push({ ...item, group: "global" });
   if (!me || !chatOnly(me)) g({ href: "/", label: access ? "All courses" : "Home", icon: "home" });

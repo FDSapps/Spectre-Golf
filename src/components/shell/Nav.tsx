@@ -11,13 +11,13 @@ function isActive(pathname: string, it: NavItem) {
   return pathname === it.href || pathname.startsWith(it.href + "/");
 }
 
-// Items, with a divider where the course's own places end.
+// Items, with a divider wherever the group changes.
 function Items({ items, pathname }: { items: NavItem[]; pathname: string }) {
   return (
     <>
       {items.map((it, i) => {
         const on = isActive(pathname, it);
-        const split = i > 0 && items[i - 1].group === "course" && it.group !== "course";
+        const split = i > 0 && items[i - 1].group !== it.group;
         return (
           <Fragment key={it.href}>
             {split && <hr className="rail-split" />}
@@ -61,7 +61,7 @@ export function PhoneMenu({ items }: { items: NavItem[] }) {
       {open && (
         <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
           <button className="absolute inset-0 bg-black/40" aria-label="Close menu" onClick={() => setOpen(false)} />
-          <nav className="rail-drawer absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col gap-1.5 bg-[var(--navy)] p-3 pt-[max(12px,env(safe-area-inset-top))]">
+          <nav className="rail-drawer absolute inset-y-0 left-0 flex w-72 overflow-y-auto max-w-[85vw] flex-col gap-1.5 bg-[var(--navy)] p-3 pt-[max(12px,env(safe-area-inset-top))]">
             <div className="mb-2 flex items-center justify-between">
               <Brand />
               <button onClick={() => setOpen(false)} className="flex h-11 w-11 items-center justify-center text-[#eef6fc]" aria-label="Close menu">
