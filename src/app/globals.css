@@ -459,15 +459,21 @@ body {
 .stat {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   border: 1px solid var(--hair);
   border-radius: 10px;
   background: var(--panel-2);
-  padding: 10px 12px;
+  padding: 9px 12px;
+}
+/* ControlPoint record header facts: small plain label, 14.5px value. */
+.stat-k {
+  font-size: 11px;
+  color: var(--ink-3);
 }
 .stat-v {
-  font-size: 16px;
+  font-size: 14.5px;
   font-weight: 600;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 

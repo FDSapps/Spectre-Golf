@@ -59,7 +59,9 @@ export function SectionCards({
 }) {
   // undefined: nothing picked yet (desktop shows the first card); null: the
   // person unselected the card by clicking it again.
-  const [open, setOpen] = useState<string | null | undefined>(initial ?? undefined);
+  const [open, setOpen] = useState<string | null | undefined>(
+    initial ?? undefined,
+  );
   const [showEmpty, setShowEmpty] = useState(false);
   // Desktop shows the first card until one is picked; clicking the selected
   // card again unselects it. Phones show the stack until a card is tapped.
@@ -67,7 +69,9 @@ export function SectionCards({
     open === null
       ? undefined
       : (cards.find((c) => c.id === open) ??
-        (open === undefined ? (cards.find((c) => c.variant !== "add") ?? cards[0]) : undefined));
+        (open === undefined
+          ? (cards.find((c) => c.variant !== "add") ?? cards[0])
+          : undefined));
   const selected = card;
 
   // Keep the open section in the address, so a link or refresh lands on it.
@@ -81,7 +85,10 @@ export function SectionCards({
   return (
     <div className="flex flex-col gap-4">
       {tiles && tiles.length > 0 && (
-        <section aria-label="At a glance" className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(150px,170px))]">
+        <section
+          aria-label="At a glance"
+          className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(150px,170px))]"
+        >
           {tiles.map((t) => (
             <button
               key={t.label}
@@ -91,7 +98,11 @@ export function SectionCards({
               onClick={() => setOpen(card?.id === t.section ? null : t.section)}
             >
               <span className="lbl">{t.label}</span>
-              <span className={`mono text-[26px] font-medium leading-tight ${t.tone ? `tone-${t.tone}` : ""}`}>{t.n}</span>
+              <span
+                className={`mono text-[26px] font-medium leading-tight ${t.tone ? `tone-${t.tone}` : ""}`}
+              >
+                {t.n}
+              </span>
             </button>
           ))}
         </section>
@@ -184,7 +195,9 @@ export function SectionCards({
         </section>
 
         {!card && (
-          <div className="hidden flex-1 items-center justify-center p-6 text-[var(--ink-3)] md:flex">Pick a card to see its details.</div>
+          <div className="hidden flex-1 items-center justify-center p-6 text-[var(--ink-3)] md:flex">
+            Pick a card to see its details.
+          </div>
         )}
         {card && (
           <aside
@@ -223,8 +236,12 @@ export function SectionCards({
               <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(160px,1fr))]">
                 {card.facts.map((f) => (
                   <div key={f.k} className="stat">
-                    <span className="lbl">{f.k}</span>
-                    <span className="stat-v">{filled(f) ? f.v : "—"}</span>
+                    <span className="stat-k">{f.k}</span>
+                    <span
+                      className={`stat-v ${filled(f) && /^[\d\s.,:/%·+\-–—]+$/.test(String(f.v)) ? "mono" : ""}`}
+                    >
+                      {filled(f) ? f.v : "—"}
+                    </span>
                   </div>
                 ))}
               </div>
