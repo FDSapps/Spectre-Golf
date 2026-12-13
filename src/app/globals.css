@@ -63,6 +63,7 @@ body {
   font-weight: 500;
   line-height: 1.2;
   min-height: 44px;
+  flex-shrink: 0;
 }
 .rail > a {
   flex-direction: column;
