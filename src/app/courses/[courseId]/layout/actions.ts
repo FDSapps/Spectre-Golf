@@ -78,40 +78,77 @@ async function replaceSource(
   return good.length;
 }
 
+// Public Overpass servers. The main one is often busy, so try a mirror next.
+const OVERPASS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+];
+
+async function fetchOsm(query: string): Promise<unknown> {
+  let last = "";
+  for (const url of OVERPASS) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+          "User-Agent": "Spectre/1.0 (golf course map)",
+        },
+        body: new URLSearchParams({ data: query }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (res.ok) return await res.json();
+      last = `${new URL(url).host} answered ${res.status}`;
+    } catch (e) {
+      last = `${new URL(url).host}: ${(e as Error).name === "TimeoutError" ? "timed out" : (e as Error).message}`;
+    }
+    console.error("Overpass pull failed:", last);
+  }
+  throw new Error(last);
+}
+
+// Returns the error as text rather than throwing: production builds hide
+// thrown messages from server actions, which showed Michael a generic error.
 export async function importOsmAction(
   courseId: string,
-): Promise<{ count: number }> {
-  const by = await canManage(courseId);
-  const { data: course } = await supabaseAdmin()
-    .from("courses")
-    .select("latitude, longitude")
-    .eq("id", courseId)
-    .maybeSingle();
-  if (course?.latitude == null || course?.longitude == null)
-    throw new Error("Add the course's map location first.");
-  const res = await fetch("https://overpass-api.de/api/interpreter", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": "Spectre/1.0 (golf course map)",
-    },
-    body: new URLSearchParams({
-      data: overpassQuery(course.latitude, course.longitude),
-    }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(40_000),
-  });
-  if (!res.ok)
-    throw new Error(
-      `The map data service is busy (${res.status}). Try again in a minute.`,
+): Promise<{ count: number; error?: undefined } | { error: string }> {
+  try {
+    const by = await canManage(courseId);
+    const { data: course } = await supabaseAdmin()
+      .from("courses")
+      .select("latitude, longitude")
+      .eq("id", courseId)
+      .maybeSingle();
+    if (course?.latitude == null || course?.longitude == null)
+      return {
+        error:
+          "Add the course's coordinates first (Course details, then Edit).",
+      };
+    let data: unknown;
+    try {
+      data = await fetchOsm(overpassQuery(course.latitude, course.longitude));
+    } catch {
+      return {
+        error:
+          "The OpenStreetMap data service is busy right now. Try again in a minute, or draw or import outlines instead.",
+      };
+    }
+    const found = osmToFeatures(
+      data as Parameters<typeof osmToFeatures>[0],
+    ).slice(0, MAX_FEATURES);
+    const count = await replaceSource(
+      courseId,
+      "osm",
+      found.map((f) => clean(f, "osm", courseId, by)),
     );
-  const found = osmToFeatures(await res.json()).slice(0, MAX_FEATURES);
-  const count = await replaceSource(
-    courseId,
-    "osm",
-    found.map((f) => clean(f, "osm", courseId, by)),
-  );
-  return { count };
+    return { count };
+  } catch (e) {
+    console.error("importOsmAction", e);
+    return { error: (e as Error).message || "The pull didn't work." };
+  }
 }
 
 export async function importFileAction(
