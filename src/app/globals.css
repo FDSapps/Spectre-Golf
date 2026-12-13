@@ -344,3 +344,30 @@ body {
   padding: 10px 12px;
 }
 .stat-v { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+
+/* ControlPoint type scale: Archivo 13.5px body, mono labels and numbers. */
+.shell {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  background: #e3e7ec;
+  padding: 12px 14px;
+  text-align: left;
+}
+.tile:hover { border-color: var(--hair-2); }
+.tile[aria-pressed="true"] { border-color: var(--accent); background: var(--panel); box-shadow: 0 0 0 1px var(--accent); }
+.sec-item .text-sm { font-size: 13.5px; }
+@media (min-width: 768px) {
+  .btn,
+  .btn-pri {
+    min-height: 34px;
+    font-size: 13.5px;
+  }
+}
