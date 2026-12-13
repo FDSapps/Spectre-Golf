@@ -12,7 +12,23 @@ import {
   EquipmentList,
   type Machine,
 } from "@/components/schedule/EquipmentList";
-import { cleanSchedule, isoWeek, type ProgramTask } from "@/lib/schedule";
+import {
+  addDays,
+  cleanSchedule,
+  isoWeek,
+  parseWeekKey,
+  programJobsForWeek,
+  shiftWeek,
+  weekDates,
+  weekKey,
+  weekdayOf,
+  type ProgramTask,
+  type Slot,
+} from "@/lib/schedule";
+import { WeekPlan } from "@/components/schedule/WeekPlan";
+import { RunSheet } from "@/components/schedule/RunSheet";
+import { MonthCalendar } from "@/components/schedule/MonthCalendar";
+import type { DayCrew, PlanJob } from "@/components/schedule/types";
 import { ROLE_LABELS } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +41,13 @@ export default async function SchedulesPage({
   searchParams,
 }: {
   params: Promise<{ courseId: string }>;
-  searchParams: Promise<{ year?: string; section?: string }>;
+  searchParams: Promise<{
+    year?: string;
+    section?: string;
+    week?: string;
+    day?: string;
+    month?: string;
+  }>;
 }) {
   const { courseId } = await params;
   const sp = await searchParams;
@@ -42,33 +64,68 @@ export default async function SchedulesPage({
           : "/",
     );
 
-  const now = new Date();
-  const thisWeek = isoWeek(now);
+  const userDb = await supabaseForUser();
+  const db = access.role ? userDb : supabaseAdmin();
+  const { data: course } = await db
+    .from("courses")
+    .select("open_months, timezone")
+    .eq("id", courseId)
+    .maybeSingle();
+
+  // "Today" is the course's own date, in its time zone.
+  let today: string;
+  try {
+    today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: course?.timezone || "UTC",
+    }).format(new Date());
+  } catch {
+    today = new Date().toISOString().slice(0, 10);
+  }
+  const thisWeek = isoWeek(new Date(`${today}T12:00:00Z`));
   const askedYear = Number(sp.year);
   const year =
     Number.isInteger(askedYear) && askedYear >= 2020 && askedYear <= 2100
       ? askedYear
       : thisWeek.year;
-  const today = now.toISOString().slice(0, 10);
+  const week = parseWeekKey(sp.week) ?? thisWeek;
+  const dates = weekDates(week.year, week.week);
+  const day =
+    /^\d{4}-\d{2}-\d{2}$/.test(sp.day ?? "") && !isNaN(Date.parse(sp.day!))
+      ? sp.day!
+      : today;
+  const mm = /^(\d{4})-(\d{2})$/.exec(sp.month ?? "");
+  const month =
+    mm && Number(mm[2]) >= 1 && Number(mm[2]) <= 12
+      ? { year: Number(mm[1]), month: Number(mm[2]) }
+      : { year: Number(today.slice(0, 4)), month: Number(today.slice(5, 7)) };
+  const monthFirst = `${month.year}-${String(month.month).padStart(2, "0")}-01`;
+  const monthLast = addDays(
+    month.month === 12
+      ? `${month.year + 1}-01-01`
+      : `${month.year}-${String(month.month + 1).padStart(2, "0")}-01`,
+    -1,
+  );
+  // One fetch covers the week, the day and the month (with its edges).
+  const from = [dates[0], day, addDays(monthFirst, -6), today].sort()[0];
+  const to = [dates[6], day, addDays(monthLast, 6)].sort().reverse()[0];
 
-  const userDb = await supabaseForUser();
-  const db = access.role ? userDb : supabaseAdmin();
   const [
     { data: canEdit },
-    { data: course },
     { data: taskRows },
     { data: plan },
     { data: memberRows },
     { data: offRows },
     { data: machineRows },
+    { data: jobRows },
+    { data: sheet },
   ] = await Promise.all([
     userDb.rpc("has_course_permission", { c: courseId, p: "manage_schedule" }),
-    db.from("courses").select("open_months").eq("id", courseId).maybeSingle(),
     db
       .from("program_tasks")
       .select("id, year, name, category, areas, schedule, notes, sort")
       .eq("course_id", courseId)
-      .eq("year", year)
+      .gte("year", Math.min(year, week.year, month.year) - 1)
+      .lte("year", Math.max(year, week.year, month.year) + 1)
       .order("sort")
       .order("name"),
     db
@@ -88,7 +145,8 @@ export default async function SchedulesPage({
       .from("time_off")
       .select("id, person_id, starts_on, ends_on, reason")
       .eq("course_id", courseId)
-      .gte("ends_on", today)
+      .gte("ends_on", from)
+      .lte("starts_on", to)
       .order("starts_on"),
     db
       .from("equipment")
@@ -96,12 +154,29 @@ export default async function SchedulesPage({
       .eq("course_id", courseId)
       .order("kind")
       .order("name"),
+    db
+      .from("jobs")
+      .select(
+        "id, work_date, slot, name, category, areas, notes, program_task_id, sort, job_assignments(id, person_id, equipment_id, status, reason, hours, person:people(full_name), machine:equipment(name, unit_no))",
+      )
+      .eq("course_id", courseId)
+      .gte("work_date", from)
+      .lte("work_date", to)
+      .order("sort")
+      .order("created_at"),
+    db
+      .from("run_sheets")
+      .select("published_at")
+      .eq("course_id", courseId)
+      .eq("work_date", day)
+      .maybeSingle(),
   ]);
 
-  const tasks: ProgramTask[] = (taskRows ?? []).map((t) => ({
+  const allTasks: ProgramTask[] = (taskRows ?? []).map((t) => ({
     ...t,
-    schedule: cleanSchedule(t.schedule, year),
+    schedule: cleanSchedule(t.schedule, t.year),
   })) as ProgramTask[];
+  const tasks = allTasks.filter((t) => t.year === year);
 
   const crew: CrewMember[] = (memberRows ?? [])
     .map((m) => {
@@ -127,11 +202,82 @@ export default async function SchedulesPage({
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  const one = <T,>(v: T | T[] | null | undefined) =>
+    (Array.isArray(v) ? v[0] : v) ?? null;
+  const jobs: PlanJob[] = (jobRows ?? []).map((j) => ({
+    id: j.id,
+    date: j.work_date,
+    slot: j.slot as Slot,
+    name: j.name,
+    category: j.category,
+    areas: j.areas ?? [],
+    notes: j.notes,
+    fromProgram: !!j.program_task_id,
+    assignments: (j.job_assignments ?? [])
+      .map((a) => {
+        const p = one(a.person as unknown as { full_name: string } | null);
+        const m = one(
+          a.machine as unknown as {
+            name: string;
+            unit_no: string | null;
+          } | null,
+        );
+        return {
+          id: a.id,
+          personId: a.person_id,
+          personName: p?.full_name ?? "Unnamed",
+          equipmentId: a.equipment_id,
+          equipmentName: m
+            ? `${m.unit_no ? `${m.unit_no} · ` : ""}${m.name}`
+            : null,
+          status: a.status as "open" | "done" | "not_done",
+          reason: a.reason,
+          hours: a.hours == null ? null : Number(a.hours),
+        };
+      })
+      .sort((x, y) => x.personName.localeCompare(y.personName)),
+  }));
+  const crewOn = (d: string): DayCrew => ({
+    date: d,
+    people: crew.map((c) => ({
+      personId: c.personId,
+      name: c.name,
+      hours: c.hours,
+      working: c.workDays.includes(weekdayOf(d)),
+      off: c.timeOff.some((o) => o.from <= d && o.to >= d),
+    })),
+  });
+  const weekJobs = jobs.filter((j) => dates.includes(j.date));
+  const dayJobs = jobs.filter((j) => j.date === day);
+  const programCount = programJobsForWeek(
+    allTasks.filter((t) => t.year === week.year),
+    week.year,
+    week.week,
+  ).length;
+  const plannedByDate: Record<string, number> = {};
+  for (const j of jobs)
+    plannedByDate[j.date] = (plannedByDate[j.date] ?? 0) + 1;
+  const offByDate: Record<string, string[]> = {};
+  for (
+    let d = addDays(monthFirst, -6);
+    d <= addDays(monthLast, 6);
+    d = addDays(d, 1)
+  )
+    offByDate[d] = crewOn(d)
+      .people.filter((p) => p.off)
+      .map((p) => p.name);
+  const crewUpcoming = crew.map((c) => ({
+    ...c,
+    timeOff: c.timeOff.filter((o) => o.to >= today),
+  }));
+
   const machines = (machineRows ?? []) as Machine[];
   const inService = machines.filter((m) => m.status === "active").length;
   const offNow = crew.filter((c) =>
     c.timeOff.some((o) => o.from <= today && o.to >= today),
   ).length;
+  const prevWeek = shiftWeek(week.year, week.week, -1);
+  const nextWeek = shiftWeek(week.year, week.week, 1);
   const plannedWeeks = new Set(tasks.flatMap((t) => t.schedule.weeks)).size;
   const edit = Boolean(canEdit);
 
@@ -172,13 +318,17 @@ export default async function SchedulesPage({
         { k: "People", v: String(crew.length) },
         {
           k: "Days off booked",
-          v: String(crew.reduce((n, c) => n + c.timeOff.length, 0)),
+          v: String(crewUpcoming.reduce((n, c) => n + c.timeOff.length, 0)),
         },
       ],
       groups: [],
       note: "Each person's normal days and hours, and their days off. Hours spent on each job are logged by the crew each day, not planned here.",
       extra: (
-        <CrewAvailability courseId={courseId} crew={crew} canEdit={edit} />
+        <CrewAvailability
+          courseId={courseId}
+          crew={crewUpcoming}
+          canEdit={edit}
+        />
       ),
     },
     {
@@ -201,20 +351,78 @@ export default async function SchedulesPage({
       ),
     },
     {
-      id: "week",
-      title: "This week",
-      pill: { label: "Coming next", tone: "wait" },
-      facts: [{ k: "Week", v: `${thisWeek.week} of ${thisWeek.year}` }],
-      groups: [],
-      note: "The monthly calendar and weekly plan (mornings and afternoons, with crew capacity) are built from the annual program. This is the next step.",
-    },
-    {
-      id: "today",
-      title: "Today's run sheet",
-      pill: { label: "Coming next", tone: "wait" },
+      id: "month",
+      title: "Monthly calendar",
+      pill: {
+        label: `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][month.month - 1]} ${month.year}`,
+        tone: "acc",
+      },
       facts: [],
       groups: [],
-      note: "Who goes where with which machine. The superintendent publishes it to the crew through Crew Chat, and the crew mark each job done or not done.",
+      note: "What the annual program puts on each day. Click a day to open that week's plan.",
+      extra: (
+        <MonthCalendar
+          year={month.year}
+          month={month.month}
+          tasks={allTasks}
+          plannedByDate={plannedByDate}
+          offByDate={offByDate}
+          today={today}
+        />
+      ),
+    },
+    {
+      id: "week",
+      title: dates.includes(today) ? "This week" : `Week ${week.week}`,
+      pill: weekJobs.length
+        ? { label: `${weekJobs.length} jobs`, tone: "acc" }
+        : programCount
+          ? { label: "Not filled in", tone: "warn" }
+          : { label: "Nothing planned", tone: "wait" },
+      facts: [],
+      groups: [],
+      extra: (
+        <WeekPlan
+          courseId={courseId}
+          week={week}
+          dates={dates}
+          jobs={weekJobs}
+          crew={dates.map(crewOn)}
+          canEdit={edit}
+          today={today}
+          programCount={programCount}
+          nav={{
+            prev: weekKey(prevWeek.year, prevWeek.week),
+            next: weekKey(nextWeek.year, nextWeek.week),
+            now: weekKey(thisWeek.year, thisWeek.week),
+          }}
+        />
+      ),
+    },
+    {
+      id: "day",
+      title: day === today ? "Today's run sheet" : "Run sheet",
+      subtitle: day === today ? undefined : day,
+      pill: sheet?.published_at
+        ? { label: "Published", tone: "ok" }
+        : dayJobs.length
+          ? { label: "Not published", tone: "warn" }
+          : { label: "No jobs", tone: "wait" },
+      facts: [],
+      groups: [],
+      extra: (
+        <RunSheet
+          courseId={courseId}
+          date={day}
+          jobs={dayJobs}
+          crew={crewOn(day)}
+          machines={machines}
+          publishedAt={(sheet?.published_at as string | null) ?? null}
+          canEdit={edit}
+          today={today}
+          nav={{ prev: addDays(day, -1), next: addDays(day, 1) }}
+        />
+      ),
     },
   ];
 
@@ -229,7 +437,7 @@ export default async function SchedulesPage({
       <SectionCards
         attention={[]}
         cards={cards}
-        initial={sp.section ?? "program"}
+        initial={sp.section ?? (tasks.length ? "program" : "day")}
       />
     </div>
   );
