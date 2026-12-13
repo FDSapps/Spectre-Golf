@@ -132,24 +132,6 @@ export default async function CoursePage({
               .join(" · ") || "No details yet"}
           </span>
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          {access.chat && (
-            <Link
-              href={`/courses/${courseId}/chat`}
-              className="btn flex items-center text-sm"
-            >
-              Crew Chat
-            </Link>
-          )}
-          {access.settings && (
-            <Link
-              href={`/courses/${courseId}/settings`}
-              className="btn flex items-center text-sm"
-            >
-              Settings
-            </Link>
-          )}
-        </div>
       </section>
 
       <PasskeyOffer />
