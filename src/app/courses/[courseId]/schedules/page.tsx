@@ -22,6 +22,9 @@ import {
   weekDates,
   weekKey,
   weekdayOf,
+  comparePlan,
+  dayLabel,
+  weeksInYear,
   type ProgramTask,
   type Slot,
 } from "@/lib/schedule";
@@ -29,6 +32,8 @@ import { WeekPlan } from "@/components/schedule/WeekPlan";
 import { RunSheet } from "@/components/schedule/RunSheet";
 import { MonthCalendar } from "@/components/schedule/MonthCalendar";
 import type { DayCrew, PlanJob } from "@/components/schedule/types";
+import { PlanActual } from "@/components/schedule/PlanActual";
+import { loadActuals, loadPlan } from "./data";
 import { ROLE_LABELS } from "@/lib/access";
 
 export const dynamic = "force-dynamic";
@@ -177,6 +182,24 @@ export default async function SchedulesPage({
     schedule: cleanSchedule(t.schedule, t.year),
   })) as ProgramTask[];
   const tasks = allTasks.filter((t) => t.year === year);
+
+  // Plan vs actual for the year shown, through today (or the year's end).
+  const [{ plan: baseline, lockedAt: baselineLocked }, actualAll] =
+    await Promise.all([
+      loadPlan(db, courseId, year),
+      loadActuals(db, courseId, year),
+    ]);
+  const actual = actualAll.filter((j) => j.date <= today);
+  const uptoWeek =
+    year < thisWeek.year
+      ? weeksInYear(year)
+      : year === thisWeek.year
+        ? thisWeek.week
+        : 0;
+  const compare = comparePlan(baseline, actual, uptoWeek);
+  const nextYearExists = allTasks.some((t) => t.year === year + 1);
+  const doneCount = compare.reduce((s, r) => s + r.done, 0);
+  const plannedSoFar = compare.reduce((s, r) => s + r.plannedToDate, 0);
 
   const crew: CrewMember[] = (memberRows ?? [])
     .map((m) => {
@@ -421,6 +444,44 @@ export default async function SchedulesPage({
           canEdit={edit}
           today={today}
           nav={{ prev: addDays(day, -1), next: addDays(day, 1) }}
+        />
+      ),
+    },
+    {
+      id: "actual",
+      title: `Plan vs actual ${year}`,
+      pill: plannedSoFar
+        ? {
+            label: `${Math.round((doneCount / plannedSoFar) * 100)}% of plan done`,
+            tone: doneCount >= plannedSoFar * 0.9 ? "ok" : "warn",
+          }
+        : doneCount
+          ? { label: `${doneCount} jobs done`, tone: "acc" }
+          : { label: "No data yet", tone: "wait" },
+      facts: [
+        { k: "Planned so far", v: String(plannedSoFar) },
+        { k: "Done", v: String(doneCount) },
+        {
+          k: "Hours logged",
+          v: String(
+            Math.round(compare.reduce((s, r) => s + r.hours, 0) * 10) / 10,
+          ),
+        },
+      ],
+      groups: [],
+      extra: (
+        <PlanActual
+          courseId={courseId}
+          year={year}
+          rows={compare}
+          lockedAt={baselineLocked}
+          throughLabel={
+            year < thisWeek.year
+              ? "year end"
+              : dayLabel(today, { month: "short", day: "numeric" })
+          }
+          canEdit={edit}
+          nextYearExists={nextYearExists}
         />
       ),
     },

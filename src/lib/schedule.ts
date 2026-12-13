@@ -430,3 +430,168 @@ export type Availability = {
   off: boolean; // booked off
   hours: number;
 };
+
+// ---- Plan vs actual, and next year's suggested plan ----
+
+export type PlanTask = Pick<
+  ProgramTask,
+  "id" | "name" | "category" | "areas" | "schedule"
+> & { notes?: string | null };
+
+// One job that was on a run sheet, with how it went.
+export type ActualJob = {
+  date: string;
+  name: string;
+  category: string;
+  areas: string[];
+  programTaskId: string | null;
+  done: boolean; // someone marked it done
+  notDone: boolean; // marked not done (and no one marked it done)
+  hours: number;
+  reasons: string[];
+};
+
+export type CompareRow = {
+  key: string;
+  name: string;
+  category: string;
+  planned: number; // for the whole year
+  plannedToDate: number;
+  done: number;
+  notDone: number;
+  notMarked: number;
+  hours: number;
+  reasons: string[];
+};
+
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+
+// Which plan task a job belongs to: its program task, else a task with the
+// same name, else its own (unplanned) group.
+function matcher(plan: PlanTask[]) {
+  const byId = new Map(plan.map((t) => [t.id, t]));
+  const byName = new Map(plan.map((t) => [norm(t.name), t]));
+  return (j: ActualJob) =>
+    (j.programTaskId && byId.get(j.programTaskId)) ||
+    byName.get(norm(j.name)) ||
+    null;
+}
+
+export function comparePlan(
+  plan: PlanTask[],
+  jobs: ActualJob[],
+  uptoWeek: number,
+): CompareRow[] {
+  const match = matcher(plan);
+  const rows = new Map<string, CompareRow>();
+  for (const t of plan) {
+    rows.set(t.id, {
+      key: t.id,
+      name: t.name,
+      category: t.category,
+      planned: occurrencesInYear(t.schedule),
+      plannedToDate:
+        t.schedule.weeks.filter((w) => w <= uptoWeek).length *
+        (t.schedule.days.length || 1),
+      done: 0,
+      notDone: 0,
+      notMarked: 0,
+      hours: 0,
+      reasons: [],
+    });
+  }
+  for (const j of jobs) {
+    const t = match(j);
+    const key = t ? t.id : `name:${norm(j.name)}`;
+    const r =
+      rows.get(key) ??
+      ({
+        key,
+        name: j.name,
+        category: j.category,
+        planned: 0,
+        plannedToDate: 0,
+        done: 0,
+        notDone: 0,
+        notMarked: 0,
+        hours: 0,
+        reasons: [],
+      } as CompareRow);
+    if (j.done) r.done++;
+    else if (j.notDone) r.notDone++;
+    else r.notMarked++;
+    r.hours += j.hours;
+    for (const why of j.reasons)
+      if (r.reasons.length < 6 && !r.reasons.includes(why)) r.reasons.push(why);
+    rows.set(key, r);
+  }
+  return [...rows.values()];
+}
+
+// Next year's suggested plan, from this year's actual work. Weeks that had
+// run sheets use what was actually done; weeks without any keep the plan.
+export function suggestNextYear(
+  plan: PlanTask[],
+  jobs: ActualJob[],
+  year: number,
+): Omit<ProgramTask, "id">[] {
+  const next = year + 1;
+  const maxNext = weeksInYear(next);
+  const weekOf = (d: string) => isoWeek(new Date(`${d}T12:00:00Z`));
+  const inYear = jobs.filter((j) => weekOf(j.date).year === year);
+  const covered = new Set(inYear.map((j) => weekOf(j.date).week));
+  const match = matcher(plan);
+
+  type Group = { task: PlanTask | null; jobs: ActualJob[] };
+  const groups = new Map<string, Group>();
+  for (const t of plan) groups.set(t.id, { task: t, jobs: [] });
+  for (const j of inYear) {
+    // Jobs marked not done didn't happen; unmarked ones count as done.
+    if (j.notDone) continue;
+    const t = match(j);
+    const key = t ? t.id : `name:${norm(j.name)}`;
+    const g = groups.get(key) ?? { task: null, jobs: [] };
+    g.jobs.push(j);
+    groups.set(key, g);
+  }
+
+  const out: Omit<ProgramTask, "id">[] = [];
+  let sort = 0;
+  for (const g of groups.values()) {
+    const actualWeeks = new Set(g.jobs.map((j) => weekOf(j.date).week));
+    const planned = (g.task?.schedule.weeks ?? []).filter(
+      (w) => !covered.has(w),
+    );
+    const weeks = [...new Set([...actualWeeks, ...planned])]
+      .map((w) => Math.min(w, maxNext))
+      .sort((a, b) => a - b);
+    if (!weeks.length) continue;
+
+    let days: number[];
+    if (g.jobs.length && actualWeeks.size) {
+      const perWeek = g.jobs.length / actualWeeks.size;
+      const count = new Map<number, number>();
+      for (const j of g.jobs)
+        count.set(weekdayOf(j.date), (count.get(weekdayOf(j.date)) ?? 0) + 1);
+      days =
+        perWeek >= 1.5
+          ? [...count.entries()]
+              .filter(([, n]) => n >= actualWeeks.size / 2)
+              .map(([d]) => d)
+              .sort((a, b) => a - b)
+          : [];
+    } else days = g.task?.schedule.days ?? [];
+
+    const first = g.jobs[0];
+    out.push({
+      year: next,
+      name: g.task?.name ?? first.name,
+      category: (g.task?.category ?? first.category) as Category,
+      areas: g.task?.areas ?? first.areas,
+      schedule: { weeks: [...new Set(weeks)], days },
+      notes: g.task?.notes ?? null,
+      sort: sort++,
+    });
+  }
+  return out;
+}

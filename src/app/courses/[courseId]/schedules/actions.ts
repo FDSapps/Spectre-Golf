@@ -10,6 +10,7 @@ import {
   climateFor,
   starterProgram,
   programJobsForWeek,
+  suggestNextYear,
   weekDates,
   dayLabel,
   type ProgramSchedule,
@@ -17,6 +18,7 @@ import {
   type Slot,
 } from "@/lib/schedule";
 import { chatConfigured, postToAllCrew } from "@/lib/stream";
+import { loadActuals, loadPlan } from "./data";
 
 // Schedule changes. Superintendents, assistants (or anyone granted "Build the
 // schedule") and Spectre staff can make them; writes go through the server.
@@ -648,4 +650,42 @@ export async function markLineAction(
   if (error) throw new Error(error.message);
   revalidatePath(`/courses/${courseId}/my-day`);
   done(courseId);
+}
+
+// ---- Next year's suggested plan, built from this year's actual work ----
+
+export async function buildNextYearAction(
+  courseId: string,
+  year: number,
+): Promise<string> {
+  const by = await canSchedule(courseId);
+  const db = supabaseAdmin();
+  const { count } = await db
+    .from("program_tasks")
+    .select("id", { count: "exact", head: true })
+    .eq("course_id", courseId)
+    .eq("year", year + 1);
+  if (count)
+    throw new Error(
+      `${year + 1} already has a program. Remove its tasks first to rebuild it.`,
+    );
+  const today = new Date().toISOString().slice(0, 10);
+  const [{ plan }, all] = await Promise.all([
+    loadPlan(db, courseId, year),
+    loadActuals(db, courseId, year),
+  ]);
+  const jobs = all.filter((j) => j.date <= today); // only work that has happened
+  const rows = suggestNextYear(plan, jobs, year).map((t) => ({
+    ...t,
+    course_id: courseId,
+    created_by: by,
+  }));
+  if (!rows.length)
+    throw new Error(
+      `There's no plan or finished work in ${year} to build from yet.`,
+    );
+  const { error } = await db.from("program_tasks").insert(rows);
+  if (error) throw new Error(error.message);
+  done(courseId);
+  return `${rows.length} tasks suggested for ${year + 1}, from ${jobs.length ? "this year's actual work" : "this year's plan"}. Review them in the ${year + 1} annual program.`;
 }
