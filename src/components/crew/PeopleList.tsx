@@ -62,7 +62,7 @@ export function PeopleList({
     }
   };
 
-  const Tile = ({ id, label, n }: { id: string; label: string; n: number }) => (
+  const Tile = ({ id, label }: { id: string; label: string }) => (
     <button
       type="button"
       onClick={() => setTile(id)}
@@ -73,7 +73,6 @@ export function PeopleList({
           : "border-[var(--hair)] bg-[var(--panel)] hover:border-[var(--accent-line)]"
       }`}
     >
-      <span className="mono text-[15px] font-semibold">{n}</span>
       <span className="text-[12.5px]">{label}</span>
     </button>
   );
@@ -81,18 +80,11 @@ export function PeopleList({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
-        <Tile id="all" label="Full crew" n={current.length} />
+        <Tile id="all" label="Full crew" />
         {groups.map((g) => (
-          <Tile
-            key={g.id}
-            id={g.id}
-            label={g.name}
-            n={current.filter((p) => p.groupIds.includes(g.id)).length}
-          />
+          <Tile key={g.id} id={g.id} label={g.name} />
         ))}
-        {gone.length > 0 && (
-          <Tile id="off" label="Deactivated" n={gone.length} />
-        )}
+        {gone.length > 0 && <Tile id="off" label="Deactivated" />}
         {canManage &&
           (newGroup === null ? (
             <button
