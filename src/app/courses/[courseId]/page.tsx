@@ -14,10 +14,9 @@ import { loadCrew } from "@/lib/crew-data";
 import { findCountry } from "@/lib/countries";
 import { addPersonAction } from "./people/actions";
 import { PasskeyOffer } from "@/components/PasskeyOffer";
-import { InlineEditor } from "@/components/InlineEditor";
 import { TurfForm } from "@/components/TurfForm";
 import { saveTurfAction } from "./turf-actions";
-import type { TurfRow } from "@/lib/turf";
+import { groupExceptions, type Grass, type TurfRow } from "@/lib/turf";
 import { updateCourseAction } from "@/app/clients/actions";
 
 export const dynamic = "force-dynamic";
@@ -88,11 +87,18 @@ export default async function CoursePage({
     }),
   );
 
-  const { data: turfRows } = await db
-    .from("course_turf")
-    .select("hole, feature, turf_type")
-    .eq("course_id", courseId);
+  const [{ data: turfRows }, { data: grassRows }] = await Promise.all([
+    db
+      .from("course_turf")
+      .select("hole, feature, grass, overseed, overseed_from, overseed_to")
+      .eq("course_id", courseId),
+    db
+      .from("turf_grasses")
+      .select("id, name, species, season, active")
+      .order("sort"),
+  ]);
   const turf = (turfRows ?? []) as TurfRow[];
+  const allGrasses = (grassRows ?? []) as (Grass & { active: boolean })[];
 
   const { attention, cards } = courseSections(
     {
@@ -105,6 +111,7 @@ export default async function CoursePage({
       createdAt: course.created_at,
       openMonths: course.open_months,
       turf,
+      grasses: allGrasses,
       address: course.address,
       access: course.access === "private" ? "private" : "public",
       latitude: course.latitude,
@@ -165,21 +172,34 @@ export default async function CoursePage({
           .select("id, name")
           .order("name")
       : { data: null };
+    // Turf edits in place too, from an "Edit" pill at the top right.
     const turfCard = cards.find((c) => c.id === "turf");
-    if (turfCard)
-      turfCard.extra = (
-        <InlineEditor
-          key="edit-turf"
-          label="Edit turf"
-          startOpen={edit === "turf"}
-        >
+    if (turfCard) {
+      const here = `/courses/${courseId}?section=turf`;
+      turfCard.open =
+        edit === "turf"
+          ? undefined
+          : { label: "Edit", href: `${here}&edit=turf` };
+      if (edit === "turf") {
+        const holes = course.holes ?? 18;
+        turfCard.tables = [];
+        turfCard.extra = (
           <TurfForm
-            action={saveTurfAction.bind(null, courseId)}
-            holes={course.holes ?? 18}
+            key="edit-turf"
+            action={saveTurfAction.bind(null, courseId, holes)}
+            holes={holes}
             rows={turf}
+            exceptions={groupExceptions(turf.filter((r) => r.hole <= holes))}
+            grasses={allGrasses.filter(
+              (g) =>
+                g.active ||
+                turf.some((r) => r.grass === g.id || r.overseed === g.id),
+            )}
+            doneHref={here}
           />
-        </InlineEditor>
-      );
+        );
+      }
+    }
     // Edit in place: an "Edit" pill at the top right turns the Course and
     // Location values into boxes.
     const details = cards.find((c) => c.id === "details");

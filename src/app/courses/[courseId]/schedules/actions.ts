@@ -7,7 +7,7 @@ import {
   AREAS,
   EQUIPMENT_KINDS,
   cleanSchedule,
-  climateFor,
+  type Climate,
   starterProgram,
   programJobsForWeek,
   suggestNextYear,
@@ -159,11 +159,15 @@ export async function applyStarterAction(
     );
   const [{ data: course }, { data: turf }] = await Promise.all([
     db.from("courses").select("open_months").eq("id", courseId).maybeSingle(),
-    db.from("course_turf").select("turf_type").eq("course_id", courseId),
+    db.from("course_turf").select("grass").eq("course_id", courseId),
   ]);
-  const climate = climateFor(
-    (turf ?? []).map((t) => String(t.turf_type ?? "")),
-  );
+  const ids = [...new Set((turf ?? []).map((t) => String(t.grass)))];
+  const { data: grasses } = ids.length
+    ? await db.from("turf_grasses").select("season").in("id", ids)
+    : { data: [] as { season: string }[] };
+  const climate: Climate = (grasses ?? []).some((g) => g.season === "warm")
+    ? "warm"
+    : "cool";
   const rows = starterProgram(
     year,
     (course?.open_months as number[] | null) ?? null,

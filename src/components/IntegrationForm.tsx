@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { IntegrationFormState } from "@/app/courses/[courseId]/data/actions";
 import {
   KINDS,
@@ -25,14 +26,20 @@ const SOURCE_OPTIONS = [
 export function IntegrationForm({
   action,
   row,
+  doneHref,
 }: {
   action: (
     prev: IntegrationFormState,
     form: FormData,
   ) => Promise<IntegrationFormState>;
   row?: IntegrationRow;
+  doneHref?: string; // editing: where to go after saving or cancelling
 }) {
+  const router = useRouter();
   const [state, formAction, pending] = useActionState(action, {});
+  useEffect(() => {
+    if (state.ok && doneHref) router.push(doneHref);
+  }, [state.ok, doneHref, router]);
   const [kind, setKind] = useState<IntegrationKind>(row?.kind ?? "api");
   const saved = !!row?.secret_id;
   const blurb = KINDS.find((k) => k.key === kind)?.blurb;
@@ -208,6 +215,15 @@ export function IntegrationForm({
         <button disabled={pending} className="btn-pri">
           {pending ? "Saving…" : row ? "Save" : "Add integration"}
         </button>
+        {doneHref && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => router.push(doneHref)}
+          >
+            Cancel
+          </button>
+        )}
         {state.error && (
           <p role="alert" className="text-sm text-[var(--bad)]">
             {state.error}

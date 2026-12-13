@@ -583,13 +583,32 @@ body {
   outline: 2px solid var(--accent-line);
   outline-offset: 1px;
 }
-.turf-grid td {
-  padding: 3px 4px;
+/* Turf editor: area | grass | overseed | months */
+.turf-edit {
+  display: grid;
+  grid-template-columns: 110px minmax(180px, 1fr) minmax(180px, 1fr) 210px;
+  gap: 6px 10px;
+  align-items: center;
 }
-.turf-grid .field {
-  min-height: 32px;
+.turf-edit .turf-h {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.turf-edit .field {
+  min-height: 34px;
   padding: 4px 8px;
   font-size: 13px;
+}
+@media (max-width: 760px) {
+  .turf-edit {
+    grid-template-columns: 1fr;
+  }
+  .turf-edit .turf-h {
+    display: none;
+  }
 }
 button.switch {
   border: 0;
@@ -708,7 +727,11 @@ button.switch {
 }
 .program-grid .pg-cell.is-closed button:not([aria-pressed="true"]),
 .pg-closed-key {
-  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--hair) 3px 4px);
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 3px,
+    var(--hair) 3px 4px
+  );
 }
 .program-grid .pg-cell.is-now {
   box-shadow: inset 2px 0 0 var(--accent);

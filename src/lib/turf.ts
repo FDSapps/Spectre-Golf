@@ -4,43 +4,100 @@ export const TURF_FEATURES = [
   { key: "tees", label: "Tees" },
   { key: "fairway", label: "Fairway" },
   { key: "approach", label: "Approach" },
+  { key: "collar", label: "Collar" },
   { key: "green", label: "Green" },
   { key: "rough", label: "Rough" },
 ] as const;
 export type TurfFeature = (typeof TURF_FEATURES)[number]["key"];
+export const featureLabel = (k: string) =>
+  TURF_FEATURES.find((f) => f.key === k)?.label ?? k;
 
-// Suggestions only: any name can be typed.
-export const TURF_TYPES = [
-  "Creeping bentgrass",
-  "Colonial bentgrass",
-  "Velvet bentgrass",
-  "Poa annua",
-  "Bermudagrass",
-  "Ultradwarf bermudagrass",
-  "Zoysiagrass",
-  "Seashore paspalum",
-  "Kentucky bluegrass",
-  "Perennial ryegrass",
-  "Tall fescue",
-  "Fine fescue",
-  "Kikuyugrass",
-  "St. Augustinegrass",
-  "Buffalograss",
-];
+// The official grass list (table turf_grasses): every grass name in Spectre
+// comes from it, so names match across courses, reports and programs.
+export type Grass = {
+  id: string;
+  name: string;
+  species: string;
+  season: "warm" | "cool";
+};
 
-export type TurfRow = { hole: number; feature: TurfFeature; turf_type: string };
+// One area's turf: the grass, and an optional overseed grass for part of
+// the year (from/to months, which can wrap over the new year).
+export type TurfSpec = {
+  grass: string;
+  overseed: string | null;
+  overseed_from: number | null;
+  overseed_to: number | null;
+};
+export type TurfRow = TurfSpec & { hole: number; feature: TurfFeature };
 
-// Turf for a hole: its own entry, else the course-wide default (hole 0).
-export function turfFor(
-  rows: TurfRow[],
-  hole: number,
-  feature: TurfFeature,
-): string | null {
-  return (
-    rows.find((r) => r.hole === hole && r.feature === feature)?.turf_type ??
-    rows.find((r) => r.hole === 0 && r.feature === feature)?.turf_type ??
-    null
-  );
+// Holes that differ from the course-wide turf, grouped: one entry per area
+// and turf, listing the holes it covers (e.g. greens on 1-9 after a
+// renovation).
+export type TurfException = TurfSpec & {
+  feature: TurfFeature;
+  holes: number[];
+};
+
+const specKey = (r: TurfSpec & { feature: string }) =>
+  [
+    r.feature,
+    r.grass,
+    r.overseed ?? "",
+    r.overseed_from ?? "",
+    r.overseed_to ?? "",
+  ].join("|");
+
+export function groupExceptions(rows: TurfRow[]): TurfException[] {
+  const map = new Map<string, TurfException>();
+  for (const r of rows.filter((r) => r.hole > 0)) {
+    const k = specKey(r);
+    const e = map.get(k);
+    if (e) e.holes.push(r.hole);
+    else
+      map.set(k, {
+        feature: r.feature,
+        grass: r.grass,
+        overseed: r.overseed,
+        overseed_from: r.overseed_from,
+        overseed_to: r.overseed_to,
+        holes: [r.hole],
+      });
+  }
+  const order = (f: string) => TURF_FEATURES.findIndex((x) => x.key === f);
+  return [...map.values()]
+    .map((e) => ({ ...e, holes: e.holes.sort((a, b) => a - b) }))
+    .sort(
+      (a, b) => order(a.feature) - order(b.feature) || a.holes[0] - b.holes[0],
+    );
+}
+
+// "1–9, 12, 15–18"
+export function holesLabel(holes: number[]): string {
+  const h = [...new Set(holes)].sort((a, b) => a - b);
+  const out: string[] = [];
+  for (let i = 0; i < h.length; i++) {
+    let j = i;
+    while (j + 1 < h.length && h[j + 1] === h[j] + 1) j++;
+    out.push(i === j ? String(h[i]) : `${h[i]}–${h[j]}`);
+    i = j;
+  }
+  return out.join(", ");
+}
+
+export function grassName(grasses: Grass[], id: string | null): string | null {
+  if (!id) return null;
+  return grasses.find((g) => g.id === id)?.name ?? id;
+}
+
+// "Perennial ryegrass, Nov–Apr"
+export function overseedLabel(grasses: Grass[], s: TurfSpec): string | null {
+  if (!s.overseed) return null;
+  const when =
+    s.overseed_from && s.overseed_to
+      ? `, ${MONTHS[s.overseed_from - 1]}–${MONTHS[s.overseed_to - 1]}`
+      : "";
+  return `${grassName(grasses, s.overseed)}${when}`;
 }
 
 export const MONTHS = [
