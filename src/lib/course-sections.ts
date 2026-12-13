@@ -157,17 +157,7 @@ export function courseSections(
       pill: invited.length
         ? { label: `${invited.length} not signed in`, tone: "warn" }
         : { label: `${active.length} active`, tone: "ok" },
-      facts: [
-        {
-          k: "Superintendent",
-          v: supers.map((m) => m.fullName).join(", ") || null,
-        },
-        { k: "Signed in", v: `${active.length} of ${current.length}` },
-        {
-          k: "Crew",
-          v: String(current.filter((m) => m.role === "crew").length),
-        },
-      ],
+      facts: [],
       more: `${current.length} ${current.length === 1 ? "person" : "people"} ›`,
       groups: [],
       // The list of people (tiles + rows) is added by the course page.

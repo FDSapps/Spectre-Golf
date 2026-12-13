@@ -67,13 +67,13 @@ export function PeopleList({
       type="button"
       onClick={() => setTile(id)}
       aria-pressed={tile === id}
-      className={`flex min-w-[120px] flex-col items-start rounded-xl border px-3 py-2 text-left ${
+      className={`flex min-w-[110px] items-baseline gap-2 rounded-lg border px-3 py-1.5 text-left ${
         tile === id
           ? "border-[var(--navy,#0f2240)] bg-[var(--navy,#0f2240)] text-white"
           : "border-[var(--hair)] bg-[var(--panel)] hover:border-[var(--accent-line)]"
       }`}
     >
-      <span className="mono text-[20px] font-semibold leading-tight">{n}</span>
+      <span className="mono text-[15px] font-semibold">{n}</span>
       <span className="text-[12.5px]">{label}</span>
     </button>
   );
@@ -97,14 +97,14 @@ export function PeopleList({
           (newGroup === null ? (
             <button
               type="button"
-              className="min-w-[120px] rounded-xl border border-dashed border-[var(--hair-2)] px-3 py-2 text-left text-[12.5px] text-[var(--ink-3)] hover:border-[var(--accent)]"
+              className="min-w-[110px] rounded-lg border border-dashed border-[var(--hair-2)] px-3 py-1.5 text-left text-[12.5px] text-[var(--ink-3)] hover:border-[var(--accent)]"
               onClick={() => setNewGroup("")}
             >
               + Crew group
             </button>
           ) : (
             <form
-              className="flex items-center gap-1.5 rounded-xl border border-[var(--hair)] px-2 py-1.5"
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--hair)] px-2 py-1"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (await run(() => createGroupAction(courseId, newGroup)))
