@@ -212,27 +212,6 @@ async function isMember(courseId: string, personId: string) {
   if (!data) throw new Error("That person isn't at this course.");
 }
 
-export async function saveWorkPatternAction(
-  courseId: string,
-  personId: string,
-  p: { days: number[]; hours: number; start: string },
-) {
-  await canSchedule(courseId);
-  await isMember(courseId, personId);
-  const days = [
-    ...new Set((p.days ?? []).map(Number).filter((d) => d >= 0 && d <= 6)),
-  ].sort();
-  const hours = Math.min(16, Math.max(0, Number(p.hours) || 0));
-  const start = /^\d{2}:\d{2}$/.test(p.start) ? p.start : "06:00";
-  const { error } = await supabaseAdmin()
-    .from("course_members")
-    .update({ work_days: days, hours_per_day: hours, start_time: start })
-    .eq("course_id", courseId)
-    .eq("person_id", personId);
-  if (error) throw new Error(error.message);
-  done(courseId);
-}
-
 export async function addTimeOffAction(
   courseId: string,
   personId: string,

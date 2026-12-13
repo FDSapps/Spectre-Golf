@@ -36,12 +36,6 @@ export type MemberFacts = {
 // Day-one data sources (Michael, Oct 2026).
 export const DATA_SOURCES = SOURCES.map((s) => s.label);
 
-const ROLE_ORDER: CourseRole[] = [
-  "superintendent",
-  "assistant",
-  "owner_gm",
-  "crew",
-];
 const date = (iso: string) =>
   new Date(iso).toLocaleDateString("en-US", {
     month: "short",
@@ -128,11 +122,6 @@ export function courseSections(
     go: { label: "See sources", section: "data" },
   });
 
-  const roleCounts = ROLE_ORDER.map((r) => ({
-    r,
-    n: current.filter((m) => m.role === r).length,
-  })).filter((x) => x.n);
-
   const cards: SectionCard[] = [
     {
       id: "details",
@@ -180,36 +169,11 @@ export function courseSections(
         },
       ],
       more: `${current.length} ${current.length === 1 ? "person" : "people"} ›`,
-      groups: [
-        {
-          title: "By role",
-          fields: roleCounts.map(({ r, n }) => ({
-            k: ROLE_LABELS[r],
-            v: String(n),
-          })),
-        },
-      ],
-      tables: [
-        {
-          title: "Everyone at the course",
-          head: ["Name", "Role", "Status"],
-          rows: [...current]
-            .sort(
-              (a, b) =>
-                ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) ||
-                a.fullName.localeCompare(b.fullName),
-            )
-            .map((m) => [
-              m.fullName,
-              ROLE_LABELS[m.role],
-              m.status === "active" ? "Signed in" : "Not signed in yet",
-            ]),
-          empty: "Nobody has been added yet.",
-        },
-      ],
-      actions: opts.canPeople
-        ? [{ label: "Manage people", href: `${base}/people`, primary: true }]
-        : [],
+      groups: [],
+      // The list of people (tiles + rows) is added by the course page.
+      open: opts.canPeople
+        ? { label: "Crew overview", href: `${base}/people/overview` }
+        : undefined,
     },
     {
       id: "chat",

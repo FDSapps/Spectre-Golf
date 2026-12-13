@@ -860,3 +860,72 @@ button.switch {
   color: var(--ink-3);
   font-size: 11px;
 }
+
+/* Crew overview: a person per row, a day per column, a bar for the hours. */
+.crew-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  min-width: 900px;
+  table-layout: fixed;
+  font-size: 12.5px;
+}
+.crew-grid th,
+.crew-grid td {
+  border-bottom: 1px solid var(--hair);
+  padding: 8px 8px;
+  text-align: left;
+  vertical-align: middle;
+}
+.crew-grid thead th,
+.crew-grid tfoot th,
+.crew-grid tfoot td {
+  background: #f4f6f8;
+  font-weight: 600;
+}
+.crew-grid tfoot td {
+  font-weight: 500;
+  color: var(--ink-2);
+  border-bottom: 0;
+}
+.crew-grid tfoot th {
+  border-bottom: 0;
+}
+.crew-grid .cg-name {
+  width: 190px;
+  border-right: 1px solid var(--hair);
+}
+.crew-grid .cg-total {
+  width: 64px;
+  text-align: right;
+  border-left: 1px solid var(--hair);
+}
+.crew-grid .cg-track {
+  position: relative;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--soft);
+}
+.crew-grid .cg-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 6px;
+  background: var(--sky);
+}
+.crew-grid .cg-bar.is-off {
+  background: repeating-linear-gradient(135deg, #f0a33c 0 4px, #f7c983 4px 8px);
+}
+.crew-grid .cg-time {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.crew-grid .cg-none {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  border: 1px dashed var(--hair);
+}
