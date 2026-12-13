@@ -58,26 +58,35 @@ export default async function ChatPage({ params }: { params: Promise<{ courseId:
     .sort((a, b) => a.fullName.localeCompare(b.fullName));
 
   return (
-    <CrewChat
-      apiKey={process.env.NEXT_PUBLIC_STREAM_API_KEY!}
-      courseId={courseId}
-      courseName={courseName}
-      me={{ id: me.personId, name: me.fullName, language: (me.language || "en").slice(0, 2) }}
-      canManage={me.isStaff || managesChannels(viewer)}
-      people={people}
-      names={Object.fromEntries(roster.map((m) => [m.personId, m.fullName]))}
-    />
+    <Dark>
+      <CrewChat
+        apiKey={process.env.NEXT_PUBLIC_STREAM_API_KEY!}
+        courseId={courseId}
+        courseName={courseName}
+        me={{ id: me.personId, name: me.fullName, language: (me.language || "en").slice(0, 2) }}
+        canManage={me.isStaff || managesChannels(viewer)}
+        people={people}
+          names={Object.fromEntries(roster.map((m) => [m.personId, m.fullName]))}
+      />
+    </Dark>
   );
+}
+
+// Crew Chat keeps its dark navy look inside the light Spectre frame.
+function Dark({ children }: { children: React.ReactNode }) {
+  return <div className="h-full overflow-y-auto bg-[var(--navy)] text-white">{children}</div>;
 }
 
 function Notice({ title, back, children }: { title: string; back: string; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col px-6 py-10">
-      <Link href="/" className="text-sm text-sky-300">
-        ← {back}
-      </Link>
-      <h1 className="mt-6 font-[family-name:var(--font-inter-tight)] text-2xl font-semibold">{title}</h1>
-      <p className="mt-4 text-slate-200">{children}</p>
-    </main>
+    <Dark>
+      <div className="mx-auto w-full max-w-xl px-6 py-8">
+        <Link href="/" className="text-sm text-sky-300">
+          ← {back}
+        </Link>
+        <h1 className="mt-6 font-[family-name:var(--font-inter-tight)] text-2xl font-semibold">{title}</h1>
+        <p className="mt-4 text-slate-200">{children}</p>
+      </div>
+    </Dark>
   );
 }

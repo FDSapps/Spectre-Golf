@@ -50,21 +50,21 @@ export function PasskeyOffer() {
   }
 
   return (
-    <div className="mt-6 rounded-xl border border-[#2b4a72] bg-[var(--navy-deep)] p-4">
+    <div className="card mt-5 p-4">
       <div className="font-semibold">Sign in faster next time</div>
-      <p className="mt-1 text-sm text-slate-300">
+      <p className="mt-1 text-sm text-[var(--ink-2)]">
         Use Face ID or your fingerprint instead of waiting for a code. Skip this if you share this phone.
       </p>
-      {msg && <p className="mt-2 text-sm text-sky-200">{msg}</p>}
+      {msg && <p className="mt-2 text-sm text-[var(--accent)]">{msg}</p>}
       <div className="mt-3 flex gap-3">
         <button
           onClick={save}
           disabled={busy}
-          className="min-h-11 rounded-lg bg-[var(--sky)] px-4 font-semibold text-[#06213d] disabled:opacity-60"
+          className="btn-pri"
         >
           Turn on
         </button>
-        <button onClick={notNow} className="min-h-11 rounded-lg px-4 text-slate-300">
+        <button onClick={notNow} className="min-h-11 rounded-lg px-4 text-[var(--ink-2)]">
           Not now
         </button>
       </div>

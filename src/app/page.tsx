@@ -1,58 +1,69 @@
 import Link from "next/link";
-import { SignOutButton } from "@clerk/nextjs";
+import { redirect } from "next/navigation";
 import { getMe } from "@/lib/people";
 import { ROLE_LABELS } from "@/lib/access";
+import { buildNav, chatOnly, getCourseAccess } from "@/lib/shell";
+import { AppShell } from "@/components/shell/AppShell";
 import { PasskeyOffer } from "@/components/PasskeyOffer";
+
+export const dynamic = "force-dynamic";
 
 export default async function Home() {
   const me = await getMe();
 
+  // Crew go straight to Crew Chat.
+  if (me && chatOnly(me) && me.courses.length === 1) redirect(`/courses/${me.courses[0].courseId}/chat`);
+
+  // With one course, its screens sit in the menu from the start.
+  const only = me && me.courses.length === 1 ? await getCourseAccess(me, me.courses[0].courseId) : null;
+
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col px-6 py-10">
-      <div className="font-[family-name:var(--font-inter-tight)] text-xl font-bold tracking-wide">SPECTRE</div>
-      {me ? (
-        <>
-          <h1 className="mt-8 font-[family-name:var(--font-inter-tight)] text-3xl font-semibold">
-            Welcome, {me.fullName.split(" ")[0]}
-          </h1>
-          {me.isStaff && (
-            <Link href="/admin" className="mt-2 inline-block text-sky-200 underline">
-              Spectre staff: courses
-            </Link>
-          )}
-          <PasskeyOffer />
-          <ul className="mt-6 space-y-3">
-            {me.courses.map((c) => (
-              <li key={c.courseId} className="rounded-xl bg-[var(--navy-deep)]">
-                <div className="px-4 pt-3">
-                  <div className="font-semibold">{c.courseName}</div>
-                  <div className="text-sm text-slate-300">{ROLE_LABELS[c.role]}</div>
-                </div>
-                <div className="mt-2 flex gap-2 px-3 pb-3">
-                  <Link href={`/courses/${c.courseId}/chat`} className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-[var(--sky)] font-semibold text-[var(--navy-deep)]">
-                    Crew Chat
+    <AppShell me={me} course={only?.course} nav={buildNav(me, only ?? undefined)}>
+      <div className="mx-auto max-w-3xl px-4 py-6 md:px-6">
+        {me ? (
+          <>
+            <h1 className="text-[22px] font-bold">Welcome, {me.fullName.split(" ")[0]}</h1>
+            <p className="text-[var(--ink-3)]">{me.courses.length === 1 ? "Your course" : "Your courses"}</p>
+            <PasskeyOffer />
+            <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+              {me.courses.map((c) => (
+                <li key={c.courseId} className="card flex flex-col p-4">
+                  <Link href={`/courses/${c.courseId}`} className="font-semibold hover:text-[var(--accent)]">
+                    {c.courseName}
                   </Link>
-                  <Link href={`/courses/${c.courseId}/people`} className="flex min-h-11 flex-1 items-center justify-center rounded-lg border border-white/30">
-                    People
-                  </Link>
-                </div>
-              </li>
-            ))}
+                  <div className="text-sm text-[var(--ink-3)]">{ROLE_LABELS[c.role]}</div>
+                  <div className="mt-3 flex gap-2">
+                    <Link href={`/courses/${c.courseId}/chat`} className="btn-pri flex flex-1 items-center justify-center">
+                      Crew Chat
+                    </Link>
+                    {c.role !== "crew" && (
+                      <Link href={`/courses/${c.courseId}/people`} className="btn flex flex-1 items-center justify-center">
+                        People
+                      </Link>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
             {me.courses.length === 0 && !me.isStaff && (
-              <li className="text-slate-300">You haven&apos;t been added to a course yet.</li>
+              <p className="mt-4 text-[var(--ink-2)]">You haven&apos;t been added to a course yet.</p>
             )}
-          </ul>
-        </>
-      ) : (
-        <p className="mt-8 text-slate-200">
-          You&apos;re signed in, but you haven&apos;t been added to Spectre. Ask your superintendent to add you.
-        </p>
-      )}
-      <div className="mt-auto pt-10">
-        <SignOutButton>
-          <button className="min-h-11 rounded-xl border border-white/30 px-4">Sign out</button>
-        </SignOutButton>
+            {me.courses.length === 0 && me.isStaff && (
+              <p className="mt-4 text-[var(--ink-2)]">
+                You&apos;re not a member of any course. Open{" "}
+                <Link href="/admin" className="text-[var(--accent)] underline">
+                  Spectre staff
+                </Link>{" "}
+                to see every course.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-[var(--ink-2)]">
+            You&apos;re signed in, but you haven&apos;t been added to Spectre. Ask your superintendent to add you.
+          </p>
+        )}
       </div>
-    </main>
+    </AppShell>
   );
 }
