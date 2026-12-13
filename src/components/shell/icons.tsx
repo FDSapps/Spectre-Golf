@@ -131,6 +131,12 @@ const PATHS = {
       <path d="M4 10h16M8.5 3v4M15.5 3v4" />
     </>
   ),
+  jobs: (
+    <>
+      <rect x="5" y="4.5" width="14" height="16" rx="2" />
+      <path d="M9 4.5V3h6v1.5M8.5 12.5l2.3 2.3 4.7-4.8" />
+    </>
+  ),
   plug: (
     <>
       <path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0Z" />

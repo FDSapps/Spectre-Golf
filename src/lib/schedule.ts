@@ -353,3 +353,80 @@ export function starterProgram(
     };
   }).filter((t) => t.schedule.weeks.length);
 }
+
+// ---- Weekly plan and run sheets ----
+
+export type Slot = "am" | "pm";
+export const SLOTS: { key: Slot; label: string }[] = [
+  { key: "am", label: "Morning" },
+  { key: "pm", label: "Afternoon" },
+];
+
+// A date as YYYY-MM-DD (UTC, so it never shifts by time zone).
+export const ymd = (d: Date) => d.toISOString().slice(0, 10);
+export const weekdayOf = (date: string) =>
+  new Date(`${date}T12:00:00Z`).getUTCDay();
+export const addDays = (date: string, n: number) =>
+  ymd(new Date(Date.parse(`${date}T12:00:00Z`) + n * DAY));
+export const dayLabel = (date: string, opts?: Intl.DateTimeFormatOptions) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", {
+    timeZone: "UTC",
+    ...(opts ?? { weekday: "short", month: "short", day: "numeric" }),
+  });
+
+// Monday..Sunday of an ISO week.
+export function weekDates(year: number, week: number): string[] {
+  const mon = ymd(weekStart(year, week));
+  return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+}
+
+// "2027-W05" <-> {year, week}.
+export const weekKey = (year: number, week: number) =>
+  `${year}-W${String(week).padStart(2, "0")}`;
+export function parseWeekKey(s: string | undefined) {
+  const m = /^(\d{4})-W(\d{2})$/.exec(s ?? "");
+  if (!m) return null;
+  const year = Number(m[1]);
+  const week = Number(m[2]);
+  if (week < 1 || week > weeksInYear(year)) return null;
+  return { year, week };
+}
+export function shiftWeek(year: number, week: number, by: number) {
+  const d = new Date(weekStart(year, week).getTime() + by * 7 * DAY);
+  return isoWeek(d);
+}
+
+// Jobs before play (mowing, cups, bunkers) go in the morning by default;
+// the rest in the afternoon. The superintendent can move any of them.
+export function defaultSlot(category: string): Slot {
+  return ["mowing", "setup", "bunkers"].includes(category) ? "am" : "pm";
+}
+
+// The jobs the annual program puts in one week: one per chosen day, or on
+// the week's first working day when the task has no days set.
+export function programJobsForWeek(
+  tasks: ProgramTask[],
+  year: number,
+  week: number,
+  firstWorkDay = 1,
+): { date: string; slot: Slot; task: ProgramTask }[] {
+  const dates = weekDates(year, week);
+  const byWeekday = new Map(dates.map((d) => [weekdayOf(d), d]));
+  return tasks
+    .filter((t) => t.year === year && t.schedule.weeks.includes(week))
+    .flatMap((t) =>
+      (t.schedule.days.length ? t.schedule.days : [firstWorkDay]).map((wd) => ({
+        date: byWeekday.get(wd)!,
+        slot: defaultSlot(t.category),
+        task: t,
+      })),
+    );
+}
+
+export type Availability = {
+  personId: string;
+  name: string;
+  working: boolean; // a normal work day for them
+  off: boolean; // booked off
+  hours: number;
+};

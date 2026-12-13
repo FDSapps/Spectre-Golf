@@ -24,6 +24,7 @@
   --bad-wash: rgba(206, 48, 57, 0.1);
   --ok: #0a7d4d;
   --ok-wash: rgba(12, 143, 88, 0.11);
+  --warn: #a15c00;
 }
 
 body {
@@ -714,4 +715,148 @@ button.switch {
 }
 .program-grid tr.is-sel .pg-name {
   background: #e8f3fb;
+}
+
+/* Weekly plan (Schedules) */
+.week-plan {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  min-width: 860px;
+  table-layout: fixed;
+  font-size: 12.5px;
+}
+.week-plan th,
+.week-plan td {
+  border-bottom: 1px solid var(--hair);
+  border-left: 1px solid var(--hair);
+  padding: 6px;
+  vertical-align: top;
+  text-align: left;
+}
+.week-plan thead th {
+  background: #f4f6f8;
+  font-weight: 600;
+}
+.week-plan .wp-side {
+  width: 84px;
+  border-left: 0;
+  background: #f4f6f8;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.week-plan .is-today {
+  background: #eef7fd;
+}
+.week-plan thead th.is-today {
+  color: var(--accent);
+}
+.week-plan tr:last-child > * {
+  border-bottom: 0;
+}
+.week-plan .wp-crew td {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.wp-job {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--hair);
+  border-left: 3px solid;
+  border-radius: 6px;
+  padding: 3px 6px;
+  line-height: 1.3;
+}
+.wp-job:hover {
+  background: var(--soft, #f4f6f8);
+}
+.wp-job.is-sel {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.wp-add {
+  border: 1px dashed var(--hair);
+  border-radius: 6px;
+  color: var(--ink-3);
+  line-height: 18px;
+  opacity: 0;
+}
+.week-plan td:hover .wp-add,
+.wp-add:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .wp-add {
+    opacity: 1;
+  }
+}
+
+/* Monthly calendar (Schedules) */
+.month-cal {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+  overflow: hidden;
+  font-size: 12px;
+}
+.month-cal .mc-head {
+  background: #f4f6f8;
+  color: var(--ink-3);
+  padding: 6px 8px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--hair);
+}
+.month-cal .mc-day {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 104px;
+  padding: 6px 8px;
+  text-align: left;
+  border-right: 1px solid var(--hair);
+  border-bottom: 1px solid var(--hair);
+  background: #fff;
+}
+.month-cal .mc-day:nth-child(7n) {
+  border-right: 0;
+}
+.month-cal .mc-day:hover {
+  background: #f7fafc;
+}
+.month-cal .mc-day.is-out {
+  background: #fafbfc;
+  color: var(--ink-3);
+}
+.month-cal .mc-day.is-today .mc-num {
+  color: #fff;
+  background: var(--accent);
+  border-radius: 999px;
+  padding: 0 6px;
+  align-self: flex-start;
+}
+.month-cal .mc-num {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.month-cal .mc-task {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.month-cal .mc-task i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+}
+.month-cal .mc-more {
+  color: var(--ink-3);
+  font-size: 11px;
 }

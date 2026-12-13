@@ -132,6 +132,10 @@ export function buildNav(me: Me | null, access?: CourseAccess): NavItem[] {
     // Crew Chat, People and Data sources open from the course page's cards
     // (and chat from the top bar's Course | Chat pill). Crew, who have no
     // course page, keep Crew Chat here.
+    // Everyone who can be put on a run sheet sees their own jobs for today.
+    const seenAs = me?.viewAs ?? access.role;
+    if (seenAs && seenAs !== "owner_gm")
+      t({ href: `${base}/my-day`, label: "My jobs", icon: "jobs" });
     if (access.chat && !access.overview)
       t({ href: `${base}/chat`, label: "Crew Chat", icon: "chat" });
   }

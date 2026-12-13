@@ -9,8 +9,14 @@ import {
   cleanSchedule,
   climateFor,
   starterProgram,
+  programJobsForWeek,
+  weekDates,
+  dayLabel,
   type ProgramSchedule,
+  type ProgramTask,
+  type Slot,
 } from "@/lib/schedule";
+import { chatConfigured, postToAllCrew } from "@/lib/stream";
 
 // Schedule changes. Superintendents, assistants (or anyone granted "Build the
 // schedule") and Spectre staff can make them; writes go through the server.
@@ -309,5 +315,337 @@ export async function deleteEquipmentAction(courseId: string, id: string) {
     .delete()
     .eq("id", id)
     .eq("course_id", courseId);
+  done(courseId);
+}
+
+// ---- Weekly plan: the jobs on each day ----
+
+export type JobInput = {
+  date: string;
+  slot: Slot;
+  name: string;
+  category: string;
+  areas: string[];
+  notes?: string | null;
+};
+
+const isDate = (d: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d));
+
+export async function saveJobAction(
+  courseId: string,
+  id: string | null,
+  j: JobInput,
+) {
+  const by = await canSchedule(courseId);
+  const name = text(j.name, 80);
+  if (!name) throw new Error("Give the job a name.");
+  if (!isDate(j.date)) throw new Error("Pick a day for the job.");
+  const row = {
+    work_date: j.date,
+    slot: j.slot === "pm" ? "pm" : "am",
+    name,
+    category: CATEGORIES.some((c) => c.key === j.category)
+      ? j.category
+      : "other",
+    areas: (j.areas ?? []).filter((a) =>
+      (AREAS as readonly string[]).includes(a),
+    ),
+    notes: text(j.notes, 500) || null,
+  };
+  const db = supabaseAdmin();
+  const { error } = id
+    ? await db.from("jobs").update(row).eq("id", id).eq("course_id", courseId)
+    : await db
+        .from("jobs")
+        .insert({ ...row, course_id: courseId, created_by: by });
+  if (error) throw new Error(error.message);
+  done(courseId);
+}
+
+export async function deleteJobAction(courseId: string, id: string) {
+  await canSchedule(courseId);
+  await supabaseAdmin()
+    .from("jobs")
+    .delete()
+    .eq("id", id)
+    .eq("course_id", courseId);
+  done(courseId);
+}
+
+// Adds the annual program's jobs for one week. Jobs already there (from an
+// earlier fill, even if moved to another day) are not added twice.
+export async function fillWeekAction(
+  courseId: string,
+  year: number,
+  week: number,
+): Promise<string> {
+  const by = await canSchedule(courseId);
+  const db = supabaseAdmin();
+  const dates = weekDates(year, week);
+  const [{ data: taskRows }, { data: existing }] = await Promise.all([
+    db
+      .from("program_tasks")
+      .select("id, year, name, category, areas, schedule, notes, sort")
+      .eq("course_id", courseId)
+      .eq("year", year),
+    db
+      .from("jobs")
+      .select("program_task_id")
+      .eq("course_id", courseId)
+      .gte("work_date", dates[0])
+      .lte("work_date", dates[6])
+      .not("program_task_id", "is", null),
+  ]);
+  const tasks = (taskRows ?? []).map((t) => ({
+    ...t,
+    schedule: cleanSchedule(t.schedule, year),
+  })) as ProgramTask[];
+  // How many of each task are already in the week.
+  const have = new Map<string, number>();
+  for (const e of existing ?? [])
+    have.set(e.program_task_id, (have.get(e.program_task_id) ?? 0) + 1);
+  const rows = programJobsForWeek(tasks, year, week).flatMap((j) => {
+    const n = have.get(j.task.id) ?? 0;
+    if (n > 0) {
+      have.set(j.task.id, n - 1);
+      return [];
+    }
+    return [
+      {
+        course_id: courseId,
+        work_date: j.date,
+        slot: j.slot,
+        program_task_id: j.task.id,
+        name: j.task.name,
+        category: j.task.category,
+        areas: j.task.areas,
+        notes: j.task.notes,
+        sort: j.task.sort,
+        created_by: by,
+      },
+    ];
+  });
+  if (rows.length) {
+    const { error } = await db.from("jobs").insert(rows);
+    if (error) throw new Error(error.message);
+  }
+  done(courseId);
+  return rows.length
+    ? `Added ${rows.length} job${rows.length === 1 ? "" : "s"} from the annual program.`
+    : "This week already has every job from the annual program.";
+}
+
+// ---- Daily run sheet: who does each job, with which machine ----
+
+async function jobAt(courseId: string, jobId: string) {
+  const { data } = await supabaseAdmin()
+    .from("jobs")
+    .select("id")
+    .eq("id", jobId)
+    .eq("course_id", courseId)
+    .maybeSingle();
+  if (!data) throw new Error("That job wasn't found.");
+}
+
+async function machineAt(courseId: string, equipmentId: string | null) {
+  if (!equipmentId) return null;
+  const { data } = await supabaseAdmin()
+    .from("equipment")
+    .select("id")
+    .eq("id", equipmentId)
+    .eq("course_id", courseId)
+    .maybeSingle();
+  if (!data) throw new Error("That machine wasn't found.");
+  return equipmentId;
+}
+
+export async function assignAction(
+  courseId: string,
+  jobId: string,
+  personId: string,
+  equipmentId: string | null,
+) {
+  await canSchedule(courseId);
+  await jobAt(courseId, jobId);
+  const db = supabaseAdmin();
+  const { data: member } = await db
+    .from("course_members")
+    .select("person_id")
+    .eq("course_id", courseId)
+    .eq("person_id", personId)
+    .eq("status", "active")
+    .maybeSingle();
+  if (!member) throw new Error("That person isn't on this course.");
+  const { error } = await db.from("job_assignments").upsert(
+    {
+      job_id: jobId,
+      course_id: courseId,
+      person_id: personId,
+      equipment_id: await machineAt(courseId, equipmentId),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "job_id,person_id" },
+  );
+  if (error) throw new Error(error.message);
+  done(courseId);
+}
+
+export async function setMachineAction(
+  courseId: string,
+  assignmentId: string,
+  equipmentId: string | null,
+) {
+  await canSchedule(courseId);
+  const { error } = await supabaseAdmin()
+    .from("job_assignments")
+    .update({
+      equipment_id: await machineAt(courseId, equipmentId),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", assignmentId)
+    .eq("course_id", courseId);
+  if (error) throw new Error(error.message);
+  done(courseId);
+}
+
+export async function unassignAction(courseId: string, assignmentId: string) {
+  await canSchedule(courseId);
+  await supabaseAdmin()
+    .from("job_assignments")
+    .delete()
+    .eq("id", assignmentId)
+    .eq("course_id", courseId);
+  done(courseId);
+}
+
+// The superintendent publishes the day's run sheet (no approval step). It
+// goes to the crew in the course's All crew chat.
+export async function publishRunSheetAction(
+  courseId: string,
+  date: string,
+): Promise<string> {
+  const by = await canSchedule(courseId);
+  if (!isDate(date)) throw new Error("Pick a day.");
+  const db = supabaseAdmin();
+  const { data: jobRows } = await db
+    .from("jobs")
+    .select(
+      "id, slot, name, sort, job_assignments(person_id, person:people(full_name), machine:equipment(name, unit_no))",
+    )
+    .eq("course_id", courseId)
+    .eq("work_date", date)
+    .order("slot")
+    .order("sort");
+  type Line = {
+    person_id: string;
+    person: { full_name: string } | { full_name: string }[] | null;
+    machine:
+      | { name: string; unit_no: string | null }
+      | { name: string; unit_no: string | null }[]
+      | null;
+  };
+  const one = <T>(v: T | T[] | null) => (Array.isArray(v) ? v[0] : v) ?? null;
+  const byPerson = new Map<string, { name: string; jobs: string[] }>();
+  for (const j of jobRows ?? []) {
+    for (const a of (j.job_assignments ?? []) as Line[]) {
+      const p = one(a.person);
+      const m = one(a.machine);
+      const entry = byPerson.get(a.person_id) ?? {
+        name: p?.full_name ?? "Someone",
+        jobs: [],
+      };
+      entry.jobs.push(
+        `${j.slot === "am" ? "AM" : "PM"} ${j.name}${m ? ` (${m.unit_no ? `${m.unit_no} ` : ""}${m.name})` : ""}`,
+      );
+      byPerson.set(a.person_id, entry);
+    }
+  }
+  if (!byPerson.size)
+    throw new Error("Assign at least one person to a job before publishing.");
+
+  const { error } = await db.from("run_sheets").upsert(
+    {
+      course_id: courseId,
+      work_date: date,
+      published_at: new Date().toISOString(),
+      published_by: by,
+    },
+    { onConflict: "course_id,work_date" },
+  );
+  if (error) throw new Error(error.message);
+
+  let sent = false;
+  if (chatConfigured()) {
+    const lines = [...byPerson.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((p) => `${p.name}: ${p.jobs.join(", ")}`);
+    try {
+      await postToAllCrew(
+        courseId,
+        [
+          `Run sheet for ${dayLabel(date, { weekday: "long", month: "short", day: "numeric" })}`,
+          ...lines,
+          "Mark each job done or not done in Spectre.",
+        ].join("\n"),
+      );
+      sent = true;
+    } catch {
+      // The run sheet is still published; the chat post can be retried.
+    }
+  }
+  done(courseId);
+  return sent
+    ? "Published and sent to the crew in Crew Chat."
+    : "Published. It couldn't be posted to Crew Chat just now; publish again to retry.";
+}
+
+// ---- Crew: marking their own run sheet lines ----
+
+export async function markLineAction(
+  courseId: string,
+  assignmentId: string,
+  m: {
+    status: "open" | "done" | "not_done";
+    reason?: string;
+    hours?: number | null;
+  },
+) {
+  const userDb = await supabaseForUser();
+  const [{ data: me }, { data: manager }] = await Promise.all([
+    userDb.rpc("current_person_id"),
+    userDb.rpc("has_course_permission", { c: courseId, p: "manage_schedule" }),
+  ]);
+  const db = supabaseAdmin();
+  const { data: line } = await db
+    .from("job_assignments")
+    .select("person_id")
+    .eq("id", assignmentId)
+    .eq("course_id", courseId)
+    .maybeSingle();
+  if (!line) throw new Error("That job wasn't found.");
+  if (line.person_id !== me && !manager)
+    throw new Error("You can only mark your own jobs.");
+  const status = ["open", "done", "not_done"].includes(m.status)
+    ? m.status
+    : "open";
+  const reason = text(m.reason, 300) || null;
+  if (status === "not_done" && !reason)
+    throw new Error("Say why it wasn't done.");
+  const hours =
+    m.hours == null || Number.isNaN(Number(m.hours))
+      ? null
+      : Math.round(Math.min(24, Math.max(0, Number(m.hours))) * 4) / 4;
+  const { error } = await db
+    .from("job_assignments")
+    .update({
+      status,
+      reason: status === "not_done" ? reason : null,
+      hours,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", assignmentId);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/courses/${courseId}/my-day`);
   done(courseId);
 }

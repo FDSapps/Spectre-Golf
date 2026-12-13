@@ -588,3 +588,11 @@ export function verifyStreamWebhook(body: string, signature: string): boolean {
     return false;
   }
 }
+
+// A message from Spectre itself in a course's "All crew" channel (e.g. a
+// published run sheet). Stream translates it for each reader.
+export async function postToAllCrew(courseId: string, text: string) {
+  await stream()
+    .chat.channel(CHANNEL_TYPE, allCrewChannelId(courseId))
+    .sendMessage({ message: { text, user_id: SYSTEM_USER_ID } });
+}
