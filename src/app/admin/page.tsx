@@ -1,18 +1,28 @@
 import { redirect } from "next/navigation";
-import { getMe } from "@/lib/people";
+import { getMe, staffView } from "@/lib/people";
 import { buildNav } from "@/lib/shell";
 import { LANGUAGES } from "@/lib/i18n";
 import { ROLE_LABELS } from "@/lib/access";
 import { loadStaff, timeSince, type StaffMember } from "@/lib/staff";
 import { AppShell } from "@/components/shell/AppShell";
-import { SectionCards, type Attention, type SectionCard } from "@/components/SectionCards";
+import {
+  SectionCards,
+  type Attention,
+  type SectionCard,
+} from "@/components/SectionCards";
 import { StaffForm } from "@/components/StaffForms";
-import { addStaffAction, removeStaffAction, updateStaffAction } from "./actions";
+import {
+  addStaffAction,
+  removeStaffAction,
+  updateStaffAction,
+} from "./actions";
 
 export const dynamic = "force-dynamic";
 
 const date = (iso: string | number) =>
-  new Date(typeof iso === "string" && iso.length === 10 ? iso + "T00:00:00Z" : iso).toLocaleDateString("en-US", {
+  new Date(
+    typeof iso === "string" && iso.length === 10 ? iso + "T00:00:00Z" : iso,
+  ).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -28,13 +38,19 @@ const initials = (name: string) =>
 
 // Spectre staff: a card per person; the chosen person's details open beside
 // the cards. Clients and courses have their own page.
-export default async function StaffPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
+export default async function StaffPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ section?: string }>;
+}) {
   const me = await getMe();
-  if (!me?.isStaff) redirect("/");
+  if (!me || !staffView(me)) redirect("/");
   const { section } = await searchParams;
   const { staff, profilesReady, courseCount } = await loadStaff();
 
-  const cards: SectionCard[] = staff.map((s) => staffCard(s, me.personId, courseCount, profilesReady));
+  const cards: SectionCard[] = staff.map((s) =>
+    staffCard(s, me.personId, courseCount, profilesReady),
+  );
   cards.push({
     id: "add",
     variant: "add",
@@ -45,14 +61,22 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     note: profilesReady
       ? undefined
       : "Badge photos, positions, start dates, skills and bios switch on once supabase/migrations/20261213100000_staff_profiles.sql is run in the Supabase SQL editor. Until then only name, phone, email and language are saved.",
-    extra: <StaffForm key="add" action={addStaffAction} submitLabel="Add to staff" profilesReady={profilesReady} />,
+    extra: (
+      <StaffForm
+        key="add"
+        action={addStaffAction}
+        submitLabel="Add to staff"
+        profilesReady={profilesReady}
+      />
+    ),
   });
 
   const attention: Attention[] = [];
   if (!profilesReady)
     attention.push({
       title: "Staff details not switched on",
-      detail: "Photos, roles, skills and bios save once the staff profiles SQL is run in Supabase.",
+      detail:
+        "Photos, roles, skills and bios save once the staff profiles SQL is run in Supabase.",
       tone: "warn",
       go: { label: "How", section: "add" },
     });
@@ -73,7 +97,9 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
           <span className="mono text-sm text-[var(--ink-3)]">
             {staff.length} {staff.length === 1 ? "person" : "people"}
           </span>
-          <p className="w-full text-[var(--ink-3)]">The people who run Spectre. Pick a card to see their details.</p>
+          <p className="w-full text-[var(--ink-3)]">
+            The people who run Spectre. Pick a card to see their details.
+          </p>
         </div>
         <SectionCards attention={attention} cards={cards} initial={section} />
       </div>
@@ -81,17 +107,25 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   );
 }
 
-function staffCard(s: StaffMember, myId: string, courseCount: number, profilesReady: boolean): SectionCard {
+function staffCard(
+  s: StaffMember,
+  myId: string,
+  courseCount: number,
+  profilesReady: boolean,
+): SectionCard {
   const p = s.profile;
   const isMe = s.id === myId;
-  const language = LANGUAGES.find((l) => l.code === s.language)?.label ?? s.language;
+  const language =
+    LANGUAGES.find((l) => l.code === s.language)?.label ?? s.language;
   return {
     id: s.id,
     title: s.fullName + (isMe ? " (you)" : ""),
     subtitle: p.jobTitle ?? "Spectre staff",
     avatar: initials(s.fullName),
     photoUrl: p.photoUrl,
-    pill: s.signedIn ? { label: "Active", tone: "ok" } : { label: "Not signed in", tone: "wait" },
+    pill: s.signedIn
+      ? { label: "Active", tone: "ok" }
+      : { label: "Not signed in", tone: "wait" },
     facts: [
       { k: "Phone", v: s.phone },
       { k: "Email", v: s.email },
@@ -114,21 +148,36 @@ function staffCard(s: StaffMember, myId: string, courseCount: number, profilesRe
           { k: "Position", v: p.jobTitle },
           { k: "Access", v: "Spectre staff: every client and course" },
           { k: "Started", v: p.startedOn ? date(p.startedOn) : null },
-          { k: "Time with Spectre", v: p.startedOn ? timeSince(p.startedOn) : null },
+          {
+            k: "Time with Spectre",
+            v: p.startedOn ? timeSince(p.startedOn) : null,
+          },
         ],
       },
       {
         title: "Account",
         fields: [
-          { k: "Status", v: s.signedIn ? "Has signed in" : "Added, hasn't signed in yet" },
-          { k: "Last signed in", v: s.lastSignInAt ? date(s.lastSignInAt) : null },
+          {
+            k: "Status",
+            v: s.signedIn ? "Has signed in" : "Added, hasn't signed in yet",
+          },
+          {
+            k: "Last signed in",
+            v: s.lastSignInAt ? date(s.lastSignInAt) : null,
+          },
           { k: "Added to Spectre", v: date(s.createdAt) },
           { k: "Added by", v: s.addedBy },
         ],
       },
     ],
-    chips: [{ title: "Skills", items: p.skills, empty: "No skills listed yet." }],
-    text: { title: "About", body: p.bio, empty: "Nothing written yet. Use Edit below to describe this person." },
+    chips: [
+      { title: "Skills", items: p.skills, empty: "No skills listed yet." },
+    ],
+    text: {
+      title: "About",
+      body: p.bio,
+      empty: "Nothing written yet. Use Edit below to describe this person.",
+    },
     tables: [
       {
         title: `Courses they can see · all ${courseCount}`,
@@ -138,9 +187,14 @@ function staffCard(s: StaffMember, myId: string, courseCount: number, profilesRe
       },
     ],
     extra: (
-      <div key={s.id} className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3">
+      <div
+        key={s.id}
+        className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3"
+      >
         <details>
-          <summary className="btn inline-flex cursor-pointer list-none items-center text-sm">Edit details</summary>
+          <summary className="btn inline-flex cursor-pointer list-none items-center text-sm">
+            Edit details
+          </summary>
           <div className="pt-3">
             <StaffForm
               action={updateStaffAction.bind(null, s.id)}
@@ -163,7 +217,9 @@ function staffCard(s: StaffMember, myId: string, courseCount: number, profilesRe
         </details>
         {!isMe && (
           <form action={removeStaffAction.bind(null, s.id)}>
-            <button className="btn text-sm text-[var(--bad)]">Remove from staff</button>
+            <button className="btn text-sm text-[var(--bad)]">
+              Remove from staff
+            </button>
           </form>
         )}
       </div>

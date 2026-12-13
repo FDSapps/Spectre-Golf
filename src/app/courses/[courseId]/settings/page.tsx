@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getMe } from "@/lib/people";
+import { getMe, staffView } from "@/lib/people";
 import { getCourseAccess } from "@/lib/shell";
 import { supabaseForUser } from "@/lib/supabase";
 import { CourseForm } from "@/components/CourseForm";
@@ -8,7 +8,11 @@ import { updateCourseAction } from "@/app/clients/actions";
 export const dynamic = "force-dynamic";
 
 // Course details. Spectre staff and anyone with "Edit course settings".
-export default async function CourseSettingsPage({ params }: { params: Promise<{ courseId: string }> }) {
+export default async function CourseSettingsPage({
+  params,
+}: {
+  params: Promise<{ courseId: string }>;
+}) {
   const { courseId } = await params;
   const me = await getMe();
   if (!me) notFound();
@@ -17,8 +21,14 @@ export default async function CourseSettingsPage({ params }: { params: Promise<{
 
   const db = await supabaseForUser();
   const [{ data: course }, { data: clients }] = await Promise.all([
-    db.from("courses").select("name, country, holes, timezone, organization_id").eq("id", courseId).maybeSingle(),
-    me.isStaff ? db.from("organizations").select("id, name").order("name") : Promise.resolve({ data: null }),
+    db
+      .from("courses")
+      .select("name, country, holes, timezone, organization_id")
+      .eq("id", courseId)
+      .maybeSingle(),
+    staffView(me)
+      ? db.from("organizations").select("id, name").order("name")
+      : Promise.resolve({ data: null }),
   ]);
   if (!course) notFound();
 
@@ -29,7 +39,7 @@ export default async function CourseSettingsPage({ params }: { params: Promise<{
       <section className="card mt-5 p-5">
         <CourseForm
           action={updateCourseAction.bind(null, courseId)}
-          clients={me.isStaff ? (clients ?? []) : undefined}
+          clients={staffView(me) ? (clients ?? []) : undefined}
           initial={{
             name: course.name,
             clientId: course.organization_id,
