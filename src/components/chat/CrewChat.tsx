@@ -20,6 +20,7 @@ import {
   chatTokenAction,
   createTeamChannelAction,
   deleteTeamChannelAction,
+  translateForMeAction,
   openDirectChannelAction,
   updateTeamChannelAction,
 } from "@/app/courses/[courseId]/chat/actions";
@@ -44,9 +45,11 @@ type Props = {
   me: Me;
   canManage: boolean;
   people: Person[];
+  // Everyone who has been at the course, including people who left.
+  names: Record<string, string>;
 };
 
-export function CrewChat({ apiKey, courseId, courseName, me, canManage, people }: Props) {
+export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, names }: Props) {
   const t = chatText(me.language);
   const tokenProvider = useCallback(() => chatTokenAction(courseId), [courseId]);
   const userData = useMemo(() => ({ id: me.id, name: me.name, language: me.language }), [me]);
@@ -61,11 +64,35 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people }
 
   const peopleById = useMemo(() => new Map(people.map((p) => [p.personId, p])), [people]);
 
+  // Fill in my language where Stream's automatic translation skipped it
+  // (it only covers one language when a channel mixes three or more).
+  const asked = useRef(new Set<string>());
+  const translateMissing = useCallback(
+    (channelId: string, msgs: object[] | null) => {
+      if (msgs === null) {
+        const key = `channel:${channelId}`;
+        if (asked.current.has(key)) return;
+        asked.current.add(key);
+        translateForMeAction(courseId, channelId).catch((e) => console.error(e));
+        return;
+      }
+      const ids = msgs.flatMap((m) => {
+        const msg = m as MsgLike & { id?: string };
+        if (!msg.id || asked.current.has(msg.id) || !needsTranslation(msg, me)) return [];
+        asked.current.add(msg.id);
+        return [msg.id];
+      });
+      if (ids.length) translateForMeAction(courseId, channelId, ids).catch((e) => console.error(e));
+    },
+    [courseId, me],
+  );
+
   const load = useCallback(async () => {
     if (!client) return;
     try {
       const res = await client.queryChannels({
-        filter_conditions: { type: "messaging", members: { $in: [me.id] } },
+        // course_id is a custom field Spectre sets on every channel.
+        filter_conditions: { type: "messaging", members: { $in: [me.id] }, course_id: courseId } as never,
         sort: [{ field: "last_message_at", direction: -1 }],
         limit: 30,
         message_limit: 1,
@@ -80,12 +107,16 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people }
           if (custom.course_id !== courseId) return [];
           const kind = (custom.kind as ChannelKind) ?? "team";
           const memberIds = (c.members ?? []).flatMap((m) => (m.user_id ? [m.user_id] : []));
-          const other = memberIds.find((id) => id !== me.id && id !== "spectre");
+          const pair = Array.isArray(custom.pair) ? (custom.pair as string[]) : [];
+          const other =
+            memberIds.find((id) => id !== me.id && id !== "spectre") ?? pair.find((id) => id !== me.id);
+          const left = !!other && !peopleById.has(other);
           const otherName =
-            (other && peopleById.get(other)?.fullName) ||
-            c.members?.find((m) => m.user_id === other)?.user?.name ||
-            "";
+            ((other && (peopleById.get(other)?.fullName || names[other])) ||
+              c.members?.find((m) => m.user_id === other)?.user?.name ||
+              t.someone) + (left ? ` (${t.noLongerHere})` : "");
           const last = c.messages?.[c.messages.length - 1];
+          if (last) translateMissing(c.channel.id, [last]);
           return [
             {
               id: c.channel.id,
@@ -103,7 +134,16 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people }
       console.error(e);
       setError(t.error);
     }
-  }, [client, courseId, me, peopleById, t]);
+  }, [client, courseId, me, peopleById, names, t, translateMissing]);
+
+  const activeId = useRef<string | null>(null);
+  const leave = useCallback(() => {
+    activeId.current = null;
+    setSheet(null);
+    setActive(null);
+    setActiveRow(null);
+    if ((history.state as { crewChat?: string } | null)?.crewChat) history.replaceState(null, "");
+  }, []);
 
   // Refresh the list when something changes on any of my channels.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -112,6 +152,17 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people }
     load();
     const sub = client.on((event) => {
       const type = (event as { type?: string }).type ?? "";
+      const ev = event as { channel_id?: string; message?: object };
+      // The open conversation was deleted, or I was taken out of it: go back
+      // to the list before Stream's view tries to use the ended channel.
+      if (
+        (type === "channel.deleted" || type === "notification.channel_deleted" || type === "notification.removed_from_channel") &&
+        ev.channel_id &&
+        ev.channel_id === activeId.current
+      ) {
+        leave();
+      }
+      if (type === "message.new" && ev.channel_id && ev.message) translateMissing(ev.channel_id, [ev.message]);
       if (
         type.startsWith("message.") ||
         type.startsWith("notification.") ||
@@ -123,15 +174,17 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people }
       }
     });
     return () => sub.unsubscribe();
-  }, [client, load]);
+  }, [client, load, translateMissing, leave]);
 
   const open = useCallback(
     (row: Row, push = true) => {
       if (!client) return;
       const ch = client.channel("messaging", row.id);
       setActiveRow(row);
+      activeId.current = row.id;
       if (push) history.pushState({ crewChat: row.id }, "");
       // Stream's channel view expects the channel to be loaded first.
+      translateMissing(row.id, null);
       ch.watch()
         .then(() => setActive(ch))
         .catch((e) => {
@@ -140,9 +193,10 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people }
           setActiveRow(null);
         });
     },
-    [client, t],
+    [client, t, translateMissing],
   );
   const close = useCallback(() => {
+    activeId.current = null;
     setActive(null);
     setActiveRow(null);
     load();
@@ -219,9 +273,12 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people }
               }}
               onDelete={async () => {
                 if (!confirm(t.confirmDelete)) return;
-                await deleteTeamChannelAction(courseId, activeRow.id);
-                setSheet(null);
-                history.back();
+                const id = activeRow.id;
+                // Leave the conversation first: Stream ends the channel the
+                // moment it is deleted.
+                leave();
+                await deleteTeamChannelAction(courseId, id);
+                load();
               }}
             />
           )}
@@ -574,6 +631,11 @@ type MsgLike = {
   attachments?: { type?: string }[];
   user?: { id?: string; name?: string };
 };
+
+function needsTranslation(m: MsgLike, me: Me) {
+  const lang = m.i18n?.language;
+  return !!m.text && m.user?.id !== me.id && !!lang && lang !== me.language && !m.i18n?.[`${me.language}_text`];
+}
 
 function previewOf(m: object, me: Me, t: ChatText) {
   const msg = m as MsgLike;

@@ -33,6 +33,8 @@ const en = {
   file: "File",
   you: "You",
   nobodyElse: "Nobody else is in chat at this course yet.",
+  noLongerHere: "no longer at this course",
+  someone: "Former team member",
 };
 
 type ChatText = typeof en;
@@ -69,6 +71,8 @@ const th: ChatText = {
   file: "ไฟล์",
   you: "คุณ",
   nobodyElse: "ยังไม่มีคนอื่นในแชทของสนามนี้",
+  noLongerHere: "ไม่ได้อยู่ที่สนามนี้แล้ว",
+  someone: "อดีตสมาชิกทีม",
 };
 
 const es: ChatText = {
@@ -103,6 +107,8 @@ const es: ChatText = {
   file: "Archivo",
   you: "Tú",
   nobodyElse: "Todavía no hay nadie más en el chat de este campo.",
+  noLongerHere: "ya no está en este campo",
+  someone: "Antiguo miembro del equipo",
 };
 
 const ALL: Record<string, ChatText> = { en, th, es };

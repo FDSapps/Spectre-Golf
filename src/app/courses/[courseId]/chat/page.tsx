@@ -65,6 +65,7 @@ export default async function ChatPage({ params }: { params: Promise<{ courseId:
       me={{ id: me.personId, name: me.fullName, language: (me.language || "en").slice(0, 2) }}
       canManage={me.isStaff || managesChannels(viewer)}
       people={people}
+      names={Object.fromEntries(roster.map((m) => [m.personId, m.fullName]))}
     />
   );
 }

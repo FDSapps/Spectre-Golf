@@ -8,6 +8,7 @@ import {
   deleteTeamChannel,
   loadRoster,
   openDirectChannel,
+  translateForReader,
   updateTeamChannel,
 } from "@/lib/stream";
 
@@ -65,4 +66,9 @@ export async function openDirectChannelAction(courseId: string, otherPersonId: s
   if (!other) throw new Error("That person isn't at this course");
   if (!staff && !canMessagePrivately(me, other)) throw new Error("You can't message that person");
   return openDirectChannel(courseId, me.personId, other.personId);
+}
+
+export async function translateForMeAction(courseId: string, channelId: string, messageIds?: string[]) {
+  const { me } = await chatViewer(courseId);
+  await translateForReader(courseId, channelId, me.personId, me.language, messageIds);
 }

@@ -90,7 +90,30 @@ async function ensureApp() {
   await stream().upsertUsers([{ id: SYSTEM_USER_ID, name: "Spectre", role: "admin" }]);
   // Translate every message into each reader's language.
   await stream().updateApp({ auto_translation_enabled: true });
+  await lockDownChannels();
   appReady = true;
+}
+
+// Spectre's server creates channels and decides who is in them. Stream's
+// defaults would let anyone create channels from their phone, and let whoever
+// a channel was created by (a team's creator, or whoever opened a private
+// message) add people, rename it or delete it. Those powers are removed for
+// ordinary chat users; sending, reacting, uploading and editing or deleting
+// your own messages are untouched.
+const LOCKED_USER_GRANTS = [
+  "create-channel",
+  "update-channel-owner",
+  "update-channel-members-owner",
+  "delete-channel-owner",
+  "truncate-channel-owner",
+  "recreate-channel-owner",
+];
+async function lockDownChannels() {
+  const type = await stream().chat.getChannelType({ name: CHANNEL_TYPE });
+  const user = type.grants?.user ?? [];
+  const next = user.filter((g) => !LOCKED_USER_GRANTS.includes(g));
+  if (next.length === user.length) return;
+  await stream().chat.updateChannelType({ name: CHANNEL_TYPE, grants: { user: next } } as never);
 }
 
 async function channelMemberIds(type: string, id: string): Promise<Set<string>> {
@@ -285,9 +308,58 @@ export async function openDirectChannel(courseId: string, a: string, b: string) 
         created_by_id: a,
         auto_translation_enabled: true,
         config_overrides: CONFIG,
-        custom: { course_id: courseId, kind: "dm" satisfies ChannelKind },
+        // `pair` keeps both names showing after one of them leaves the course.
+        custom: { course_id: courseId, kind: "dm" satisfies ChannelKind, pair: [x, y] },
         members: [{ user_id: x }, { user_id: y }],
       },
     });
+  // Someone who left and came back rejoins an existing conversation.
+  await setMembers(id, new Set([x, y]), new Set());
   return id;
+}
+
+// Stream's automatic translation only covers the most common language in a
+// channel once three or more languages are in use (e.g. English, Spanish and
+// Thai at one course). This fills in the reader's own language for messages
+// they can see; each translation is stored on the message, so it happens once
+// per language, and Stream pushes the update to everyone watching.
+export async function translateForReader(
+  courseId: string,
+  channelId: string,
+  readerId: string,
+  language: string,
+  messageIds?: string[],
+) {
+  const lang = (language || "en").slice(0, 2);
+  const ch = stream().chat.channel(CHANNEL_TYPE, channelId);
+  const res = await stream().chat.queryChannels({
+    filter_conditions: { cid: `${CHANNEL_TYPE}:${channelId}` },
+    limit: 1,
+    member_limit: 0,
+    message_limit: messageIds?.length ? 0 : 50,
+    state: true,
+  });
+  const found = res.channels[0];
+  if (!found?.channel || channelCustom(found.channel).course_id !== courseId) return;
+  const member = await stream().chat.queryMembers({
+    payload: { type: CHANNEL_TYPE, id: channelId, filter_conditions: { id: readerId }, limit: 1 },
+  });
+  if (!member.members.some((m) => m.user_id === readerId)) return;
+
+  const messages = messageIds?.length
+    ? (await ch.getManyMessages({ ids: messageIds.slice(0, 50) })).messages
+    : (found.messages ?? []);
+  const missing = messages.filter((m) => {
+    const i18n = (m.i18n ?? {}) as Record<string, string>;
+    return m.text && m.type !== "deleted" && i18n.language && i18n.language !== lang && !i18n[`${lang}_text`];
+  });
+  for (let i = 0; i < missing.length; i += 5) {
+    await Promise.all(
+      missing.slice(i, i + 5).map((m) =>
+        stream()
+          .chat.translateMessage({ id: m.id, language: lang as never })
+          .catch((e) => console.error("Translate failed", m.id, e)),
+      ),
+    );
+  }
 }
