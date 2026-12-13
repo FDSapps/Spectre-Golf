@@ -125,6 +125,12 @@ const PATHS = {
       <path d="M4 10h16M8.5 3v4M15.5 3v4" />
     </>
   ),
+  plug: (
+    <>
+      <path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0Z" />
+      <path d="M12 16v5" />
+    </>
+  ),
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   search: (

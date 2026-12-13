@@ -4,6 +4,7 @@
 import { ROLE_LABELS, effectivePermissions, type CoursePermission, type CourseRole } from "@/lib/access";
 import { isValidTimeZone } from "@/lib/timezones";
 import type { Attention, SectionCard } from "@/components/SectionCards";
+import { SOURCES } from "@/lib/data-sources";
 
 export type CourseFacts = {
   id: string;
@@ -24,8 +25,8 @@ export type MemberFacts = {
   extra: CoursePermission[];
 };
 
-// Day-one data sources (Michael, Oct 2026). None are connected yet.
-export const DATA_SOURCES = ["Turflogic", "Weather", "Water and soil lab results", "Google Drive", "PDF reports"];
+// Day-one data sources (Michael, Oct 2026).
+export const DATA_SOURCES = SOURCES.map((s) => s.label);
 
 const ROLE_ORDER: CourseRole[] = ["superintendent", "assistant", "owner_gm", "crew"];
 const date = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -180,7 +181,8 @@ export function courseSections(
           rows: DATA_SOURCES.map((s) => [s, "Not connected"]),
         },
       ],
-      note: "Each module (Weather, Ground Sensors, Fertility and the rest) fills in here once its source is connected.",
+      note: "Each module (Weather, Ground Sensors, Fertility and the rest) fills in once its source is connected. Until then, files can be uploaded for each source.",
+      actions: [{ label: "Open data sources", href: `${base}/data`, primary: true }],
     },
   ];
 

@@ -1,0 +1,145 @@
+import { notFound, redirect } from "next/navigation";
+import { getMe } from "@/lib/people";
+import { getCourseAccess } from "@/lib/shell";
+import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
+import { SOURCES } from "@/lib/data-sources";
+import { SectionCards, type Attention, type SectionCard } from "@/components/SectionCards";
+import { FileUpload } from "@/components/FileUpload";
+import { removeFileAction } from "./actions";
+
+export const dynamic = "force-dynamic";
+
+type FileRow = {
+  id: string;
+  source: string;
+  file_name: string;
+  path: string;
+  size_bytes: number | null;
+  status: string;
+  uploaded_at: string;
+  by: { full_name: string } | null;
+};
+
+const date = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const size = (n: number | null) =>
+  n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+// A course's data sources: a card per source, with its files and an upload
+// box (every source can be fed by files while direct connections are built).
+export default async function DataPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ courseId: string }>;
+  searchParams: Promise<{ section?: string }>;
+}) {
+  const { courseId } = await params;
+  const { section } = await searchParams;
+  const me = await getMe();
+  if (!me) notFound();
+  const access = await getCourseAccess(me, courseId);
+  if (!access) notFound();
+  if (!access.modules) redirect(access.chat ? `/courses/${courseId}/chat` : "/");
+
+  const db = access.role ? await supabaseForUser() : supabaseAdmin();
+  const { data: rows } = await db
+    .from("course_files")
+    .select("id, source, file_name, path, size_bytes, status, uploaded_at, by:people!course_files_uploaded_by_fkey(full_name)")
+    .eq("course_id", courseId)
+    .neq("status", "uploading")
+    .order("uploaded_at", { ascending: false });
+  const files = (rows ?? []) as unknown as FileRow[];
+
+  // Private files: short-lived download links, made in one call.
+  const links = new Map<string, string>();
+  if (files.length) {
+    const { data } = await supabaseAdmin()
+      .storage.from("course-files")
+      .createSignedUrls(
+        files.map((f) => f.path),
+        60 * 60,
+        {},
+      );
+    for (const s of data ?? []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
+  }
+  const canUpload = access.settings;
+
+  const cards: SectionCard[] = SOURCES.map((s) => {
+    const mine = files.filter((f) => f.source === s.key);
+    return {
+      id: s.key,
+      title: s.label,
+      subtitle: s.what,
+      pill: mine.length ? { label: `${mine.length} ${mine.length === 1 ? "file" : "files"}`, tone: "acc" } : { label: "Nothing yet", tone: "wait" },
+      facts: [
+        { k: "Connection", v: "Files" },
+        { k: "Files", v: mine.length ? String(mine.length) : null },
+        { k: "Last added", v: mine[0] ? date(mine[0].uploaded_at) : null },
+      ],
+      more: "Files ›",
+      groups: [{ title: "How it connects", fields: [{ k: "Today", v: s.connection, wide: true }] }],
+      chips: [{ title: "Fills in", items: s.feeds }],
+      extra: (
+        <div key={s.key} className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3">
+          <span className="lbl">Files · {mine.length}</span>
+          {mine.length ? (
+            <ul className="flex flex-col divide-y divide-[var(--hair)]">
+              {mine.map((f) => (
+                <li key={f.id} className="flex items-center gap-2 py-2">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    {links.get(f.path) ? (
+                      <a href={links.get(f.path)} target="_blank" rel="noreferrer" className="truncate text-sm font-medium text-[var(--accent)]">
+                        {f.file_name}
+                      </a>
+                    ) : (
+                      <span className="truncate text-sm font-medium">{f.file_name}</span>
+                    )}
+                    <span className="text-xs text-[var(--ink-3)]">
+                      {[date(f.uploaded_at), f.by?.full_name, size(f.size_bytes)].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  {canUpload && (
+                    <form action={removeFileAction.bind(null, courseId, f.id)}>
+                      <button className="min-h-9 px-2 text-xs text-[var(--bad)]" aria-label={`Remove ${f.file_name}`}>
+                        Remove
+                      </button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-[var(--ink-3)]">No files yet.</p>
+          )}
+          {canUpload ? (
+            <FileUpload courseId={courseId} source={s.key} accept={s.accept} />
+          ) : (
+            <p className="text-xs text-[var(--ink-3)]">The superintendent or Spectre staff can add files.</p>
+          )}
+        </div>
+      ),
+    };
+  });
+
+  const empty = SOURCES.filter((s) => !files.some((f) => f.source === s.key));
+  const attention: Attention[] = empty.length
+    ? [
+        {
+          title: `${empty.length} of ${SOURCES.length} sources have nothing yet`,
+          detail: empty.map((s) => s.label).join(", "),
+          tone: "info",
+          go: { label: canUpload ? "Add files" : "See", section: empty[0].key },
+        },
+      ]
+    : [];
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6 md:px-6">
+      <div className="mb-4">
+        <h1 className="text-[22px] font-bold">Data sources</h1>
+        <p className="text-[var(--ink-3)]">Where {access.course.name}&rsquo;s information comes from. Pick a source to see its files or add more.</p>
+      </div>
+      <SectionCards attention={attention} cards={cards} initial={section} />
+    </div>
+  );
+}
