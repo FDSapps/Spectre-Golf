@@ -499,3 +499,92 @@ export async function unreadAtCourse(
   }
   return total;
 }
+
+// Starts an audio call for everyone in one chat (a private chat or a team
+// channel) and rings the others. Only a member of the chat can start it,
+// and only that chat's members are rung.
+export async function startChannelCall(
+  courseId: string,
+  channelId: string,
+  callerId: string,
+): Promise<string> {
+  if (channelId === allCrewChannelId(courseId))
+    throw new Error("Calls aren't available in the All crew channel");
+  const res = await stream().chat.queryChannels({
+    filter_conditions: { cid: `${CHANNEL_TYPE}:${channelId}` },
+    limit: 1,
+    member_limit: 100,
+    message_limit: 0,
+    state: true,
+  });
+  const found = res.channels[0];
+  if (!found?.channel || channelCustom(found.channel).course_id !== courseId)
+    throw new Error("That chat wasn't found");
+  const ids = (found.members ?? []).flatMap((m) =>
+    m.user_id && m.user_id !== SYSTEM_USER_ID ? [m.user_id] : [],
+  );
+  if (!ids.includes(callerId)) throw new Error("You aren't in that chat");
+  if (ids.length < 2) throw new Error("No one else is in that chat");
+
+  const callId = `${channelId}-${Date.now().toString(36)}`.slice(0, 64);
+  await stream()
+    .video.call("audio_call", callId)
+    .getOrCreate({
+      ring: true,
+      data: {
+        created_by_id: callerId,
+        members: ids.map((user_id) => ({ user_id })),
+        custom: { course_id: courseId, channel_id: channelId },
+      },
+    });
+  return callId;
+}
+
+// Who to notify about a new message in one chat: its members other than the
+// sender who aren't connected right now, with their language. Plus the
+// chat's course and a title for the notification.
+export async function messagePushTargets(channelId: string, senderId: string) {
+  const res = await stream().chat.queryChannels({
+    filter_conditions: { cid: `${CHANNEL_TYPE}:${channelId}` },
+    limit: 1,
+    member_limit: 100,
+    message_limit: 0,
+    state: true,
+  });
+  const found = res.channels[0];
+  if (!found?.channel) return null;
+  const custom = channelCustom(found.channel);
+  const courseId =
+    typeof custom.course_id === "string" ? custom.course_id : null;
+  if (!courseId) return null;
+  const kind =
+    (custom.kind as ChannelKind | undefined) ??
+    (channelId.startsWith("dm-") ? "dm" : "team");
+  const people = (found.members ?? []).flatMap((m) => {
+    const u = m.user as
+      | { id?: string; online?: boolean; language?: string }
+      | undefined;
+    if (
+      !m.user_id ||
+      m.user_id === senderId ||
+      m.user_id === SYSTEM_USER_ID ||
+      u?.online
+    )
+      return [];
+    return [{ id: m.user_id, language: (u?.language ?? "en").slice(0, 2) }];
+  });
+  return {
+    courseId,
+    kind,
+    name: typeof custom.name === "string" ? custom.name : null,
+    people,
+  };
+}
+
+export function verifyStreamWebhook(body: string, signature: string): boolean {
+  try {
+    return stream().verifyWebhook(body, signature);
+  } catch {
+    return false;
+  }
+}
