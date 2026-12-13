@@ -1,6 +1,7 @@
 import { SignOutButton } from "@clerk/nextjs";
 import { getMe } from "@/lib/people";
 import { ROLE_LABELS } from "@/lib/access";
+import { PasskeyOffer } from "@/components/PasskeyOffer";
 
 export default async function Home() {
   const me = await getMe();
@@ -14,6 +15,7 @@ export default async function Home() {
             Welcome, {me.fullName.split(" ")[0]}
           </h1>
           {me.isStaff && <p className="mt-1 text-sky-200">Spectre staff</p>}
+          <PasskeyOffer />
           <ul className="mt-6 space-y-3">
             {me.courses.map((c) => (
               <li key={c.courseId} className="rounded-xl bg-[var(--navy-deep)] px-4 py-3">

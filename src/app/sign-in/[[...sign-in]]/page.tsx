@@ -20,6 +20,7 @@ export default function SignInPage() {
   const [digits, setDigits] = useState<string[]>(Array(6).fill(""));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [canPasskey, setCanPasskey] = useState(false);
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
   const t = SIGN_IN_TEXT[lang];
 
@@ -28,6 +29,10 @@ export default function SignInPage() {
       const saved = localStorage.getItem(LANG_KEY) as Lang | null;
       if (saved && saved in SIGN_IN_TEXT) setLang(saved);
     } catch {}
+  }, []);
+
+  useEffect(() => {
+    setCanPasskey(typeof window !== "undefined" && "PublicKeyCredential" in window);
   }, []);
 
   useEffect(() => {
@@ -73,6 +78,22 @@ export default function SignInPage() {
       mode === "phone" ? await signIn.phoneCode.verifyCode({ code }) : await signIn.emailCode.verifyCode({ code });
     if (err) {
       setBusy(false);
+      return setError(explain(err));
+    }
+    const done = await signIn.finalize();
+    setBusy(false);
+    if (done.error) return setError(explain(done.error));
+    router.replace("/");
+  }
+
+  // Face ID / fingerprint, for people who saved a passkey after an earlier sign-in.
+  async function signInWithPasskey() {
+    setError("");
+    setBusy(true);
+    const { error: err } = await signIn.passkey({ flow: "discoverable" });
+    if (err) {
+      setBusy(false);
+      if (err.code === "passkey_operation_aborted" || err.code === "passkey_retrieval_cancelled") return;
       return setError(explain(err));
     }
     const done = await signIn.finalize();
@@ -157,6 +178,19 @@ export default function SignInPage() {
             >
               {t.send}
             </button>
+            {canPasskey && (
+              <>
+                <div className="my-3 text-center text-sm text-slate-400">{t.or}</div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={signInWithPasskey}
+                  className="min-h-[52px] w-full rounded-xl border border-[#2b4a72] text-[16px] font-medium text-white disabled:opacity-60"
+                >
+                  {t.passkey}
+                </button>
+              </>
+            )}
             {/* Clerk's bot protection mounts here */}
             <div id="clerk-captcha" className="mt-3" />
           </form>
