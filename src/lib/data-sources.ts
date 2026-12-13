@@ -40,7 +40,7 @@ export const SOURCES: DataSource[] = [
     key: "drive",
     label: "Google Drive",
     what: "Course documents: budgets, schedules, plans and records.",
-    feeds: ["Budget", "Schedules", "Equipment", "Inventory", "Staff"],
+    feeds: ["Finance", "Schedules", "Equipment", "Inventory", "Staff"],
     accept: ".pdf,.csv,.xlsx,.xls,.docx,.doc,.txt",
     connection: "Upload files from Drive for now; linking a Drive folder is planned.",
   },

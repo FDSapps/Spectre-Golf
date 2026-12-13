@@ -136,7 +136,7 @@ export default async function DataPage({
   return (
     <div className="px-4 py-6 md:px-6">
       <div className="mb-4">
-        <h1 className="text-[22px] font-bold">Data sources</h1>
+        <h1 className="text-[22px] font-bold">Integrations</h1>
         <p className="text-[var(--ink-3)]">Where {access.course.name}&rsquo;s information comes from. Pick a source to see its files or add more.</p>
       </div>
       <SectionCards attention={attention} cards={cards} initial={section} />

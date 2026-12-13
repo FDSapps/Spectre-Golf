@@ -260,7 +260,7 @@ export function courseSections(
     },
     {
       id: "data",
-      title: "Data sources",
+      title: "Integrations",
       pill: { label: "None connected", tone: "wait" },
       facts: [
         { k: "Connected", v: `0 of ${DATA_SOURCES.length}` },
@@ -278,7 +278,7 @@ export function courseSections(
       ],
       note: "Each module (Weather, Ground Sensors, Fertility and the rest) fills in once its source is connected. Until then, files can be uploaded for each source.",
       actions: [
-        { label: "Open data sources", href: `${base}/data`, primary: true },
+        { label: "Open integrations", href: `${base}/data`, primary: true },
       ],
     },
   ];
