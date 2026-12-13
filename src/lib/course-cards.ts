@@ -127,11 +127,7 @@ export function courseCard(
         empty: "No one added yet.",
       },
     ],
-    actions: actions ?? [
-      { label: "Open course", href: `/courses/${c.id}`, primary: true },
-      { label: "People", href: `/courses/${c.id}/people` },
-      { label: "Crew Chat", href: `/courses/${c.id}/chat` },
-      { label: "Settings", href: `/courses/${c.id}/settings` },
-    ],
+    open: { label: "Open course", href: `/courses/${c.id}` },
+    actions,
   };
 }
