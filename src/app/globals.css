@@ -538,3 +538,42 @@ body {
   line-height: 17px;
   text-align: center;
 }
+
+/* Month toggles (course season) */
+.month-chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.month-chip span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--hair-2);
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--ink-2);
+  background: var(--panel);
+  cursor: pointer;
+}
+.month-chip input:checked + span {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.month-chip input:focus-visible + span {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 1px;
+}
+.turf-grid td {
+  padding: 3px 4px;
+}
+.turf-grid .field {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+}

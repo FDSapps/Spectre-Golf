@@ -7,6 +7,7 @@ import type { FormState } from "@/app/clients/actions";
 import { CountrySelect } from "@/components/CountrySelect";
 import { PhoneInput } from "@/components/PhoneInput";
 import { TimeZoneSelect } from "@/components/TimeZoneSelect";
+import { MONTHS } from "@/lib/turf";
 
 const field = "field w-full placeholder:text-[var(--ink-3)]";
 
@@ -16,6 +17,7 @@ export type CourseValues = {
   country: string | null;
   holes: number | null;
   timezone: string | null;
+  openMonths: number[] | null;
 };
 
 // New course (with its first superintendent) or a course's settings.
@@ -38,6 +40,7 @@ export function CourseForm({
   const [state, formAction, pending] = useActionState(action, {});
   const [country, setCountry] = useState(initial?.country ?? "");
   const [inGroup, setInGroup] = useState(!!initial?.clientId);
+  const [yearRound, setYearRound] = useState(!initial?.openMonths);
   const phoneCountry = findCountry(country)?.code ?? "US";
 
   return (
@@ -120,6 +123,42 @@ export function CourseForm({
           className={field}
         />
       </label>
+
+      <fieldset className="grid gap-2 sm:col-span-2">
+        <legend className="mb-1 text-sm text-[var(--ink-2)]">
+          Golf season
+        </legend>
+        <input type="hidden" name="seasonShown" value="1" />
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="yearRound"
+            checked={yearRound}
+            onChange={(e) => setYearRound(e.target.checked)}
+            className="h-4 w-4"
+          />
+          <span className="text-sm">Open all year</span>
+        </label>
+        {!yearRound && (
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="group"
+            aria-label="Months open"
+          >
+            {MONTHS.map((m, i) => (
+              <label key={m} className="month-chip">
+                <input
+                  type="checkbox"
+                  name="month"
+                  value={i + 1}
+                  defaultChecked={initial?.openMonths?.includes(i + 1) ?? false}
+                />
+                <span>{m}</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </fieldset>
 
       {withSuperintendent && (
         <>

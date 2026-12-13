@@ -14,42 +14,78 @@ function courseFields(form: FormData) {
   const holesRaw = String(form.get("holes") ?? "").trim();
   const holes = holesRaw ? Number(holesRaw) : null;
   if (!name) return { error: "Enter the course name." };
-  if (!isValidTimeZone(timezone)) return { error: "Pick a time zone from the list." };
-  if (holes !== null && (!Number.isInteger(holes) || holes < 1)) return { error: "Holes must be a whole number." };
+  if (!isValidTimeZone(timezone))
+    return { error: "Pick a time zone from the list." };
+  if (holes !== null && (!Number.isInteger(holes) || holes < 1))
+    return { error: "Holes must be a whole number." };
+  // Season: "Open all year" ticked, or the months ticked (null = all year).
+  const months = form
+    .getAll("month")
+    .map(Number)
+    .filter((m) => Number.isInteger(m) && m >= 1 && m <= 12);
+  const yearRound =
+    form.get("yearRound") === "on" || form.get("seasonShown") !== "1";
+  if (!yearRound && months.length === 0)
+    return {
+      error: "Pick the months the course is open, or tick Open all year.",
+    };
+  const open_months =
+    yearRound || months.length === 12
+      ? null
+      : [...new Set(months)].sort((a, b) => a - b);
   return {
     values: {
       name,
       country: String(form.get("country") ?? "").trim() || null,
       timezone,
       holes,
+      open_months,
     },
   };
 }
 
 // Clients are ownership groups (one or more courses). Spectre staff only,
 // enforced by the database.
-export async function createClientAction(_prev: FormState, form: FormData): Promise<FormState> {
+export async function createClientAction(
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
   const name = String(form.get("clientName") ?? "").trim();
   if (!name) return { error: "Enter the client's name." };
   const db = await supabaseForUser();
   const { error } = await db.from("organizations").insert({ name });
-  if (error) return { error: error.code === "42501" ? "Only Spectre staff can add clients." : error.message };
+  if (error)
+    return {
+      error:
+        error.code === "42501"
+          ? "Only Spectre staff can add clients."
+          : error.message,
+    };
   revalidatePath("/clients");
   return { ok: `Added ${name}.` };
 }
 
-export async function renameClientAction(clientId: string, form: FormData): Promise<void> {
+export async function renameClientAction(
+  clientId: string,
+  form: FormData,
+): Promise<void> {
   const name = String(form.get("clientName") ?? "").trim();
   if (!name) return;
   const db = await supabaseForUser();
-  const { error } = await db.from("organizations").update({ name }).eq("id", clientId);
+  const { error } = await db
+    .from("organizations")
+    .update({ name })
+    .eq("id", clientId);
   if (error) throw new Error(error.message);
   revalidatePath("/clients");
 }
 
 // Creates a course (optionally under a client) and adds its first
 // superintendent, then opens the course's people page.
-export async function createCourseAction(_prev: FormState, form: FormData): Promise<FormState> {
+export async function createCourseAction(
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
   const parsed = courseFields(form);
   if ("error" in parsed) return { error: parsed.error };
   const db = await supabaseForUser();
@@ -61,7 +97,13 @@ export async function createCourseAction(_prev: FormState, form: FormData): Prom
     organization_id: String(form.get("clientId") ?? "") || null,
     created_by: me,
   });
-  if (error) return { error: error.code === "42501" ? "Only Spectre staff can create courses." : error.message };
+  if (error)
+    return {
+      error:
+        error.code === "42501"
+          ? "Only Spectre staff can create courses."
+          : error.message,
+    };
 
   try {
     await addPersonToCourse(courseId, {
@@ -74,7 +116,9 @@ export async function createCourseAction(_prev: FormState, form: FormData): Prom
   } catch (e) {
     revalidatePath("/clients");
     const msg = e instanceof ManageError ? e.message : "Something went wrong.";
-    return { error: `The course was created, but the superintendent wasn't added: ${msg} Add them from the course's People page.` };
+    return {
+      error: `The course was created, but the superintendent wasn't added: ${msg} Add them from the course's People page.`,
+    };
   }
   revalidatePath("/clients");
   redirect(`/courses/${courseId}/people`);
@@ -82,16 +126,26 @@ export async function createCourseAction(_prev: FormState, form: FormData): Prom
 
 // Course settings. Spectre staff, or anyone with "Edit course settings" at the
 // course (the database decides). Only staff can move a course between clients.
-export async function updateCourseAction(courseId: string, _prev: FormState, form: FormData): Promise<FormState> {
+export async function updateCourseAction(
+  courseId: string,
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
   const parsed = courseFields(form);
   if ("error" in parsed) return { error: parsed.error };
   const db = await supabaseForUser();
   const { data: isStaff } = await db.rpc("is_spectre_staff");
   const update: Record<string, unknown> = { ...parsed.values };
-  if (isStaff) update.organization_id = String(form.get("clientId") ?? "") || null;
-  const { data, error } = await db.from("courses").update(update).eq("id", courseId).select("id");
+  if (isStaff)
+    update.organization_id = String(form.get("clientId") ?? "") || null;
+  const { data, error } = await db
+    .from("courses")
+    .update(update)
+    .eq("id", courseId)
+    .select("id");
   if (error) return { error: error.message };
-  if (!data?.length) return { error: "You don't have permission to edit this course." };
+  if (!data?.length)
+    return { error: "You don't have permission to edit this course." };
   revalidatePath(`/courses/${courseId}`, "layout");
   revalidatePath("/clients");
   return { ok: "Saved." };
