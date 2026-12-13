@@ -103,7 +103,7 @@ export default async function ClientsPage({
                 clientCard(
                   {
                     id: NO_CLIENT,
-                    name: "Courses without a client",
+                    name: "Independent courses",
                     created_at: "",
                   },
                   loose,
@@ -144,20 +144,10 @@ export default async function ClientsPage({
       title: `${plural(badTz.length, "course")} without a time zone`,
       detail: badTz.map((c) => c.name).join(", "),
       tone: "warn",
-      go: { label: "Fix", href: `/courses/${badTz[0].id}/settings` },
-    });
-  if (loose.length && clients.length)
-    attention.push({
-      title: `${plural(loose.length, "course")} without a client`,
-      detail: loose.map((c) => c.name).join(", "),
-      tone: "warn",
-      go:
-        view === "clients"
-          ? { label: "See", section: NO_CLIENT }
-          : {
-              label: "See",
-              href: `/clients?view=clients&section=${NO_CLIENT}`,
-            },
+      go: {
+        label: "Fix",
+        href: `/courses/${badTz[0].id}?section=details&edit=1`,
+      },
     });
 
   const toolbar = (
