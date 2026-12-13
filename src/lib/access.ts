@@ -11,6 +11,7 @@ export const COURSE_PERMISSIONS = [
   "manage_channels",
   "view_reports",
   "manage_course",
+  "manage_schedule",
 ] as const;
 export type CoursePermission = (typeof COURSE_PERMISSIONS)[number];
 
@@ -27,11 +28,12 @@ export const PERMISSION_LABELS: Record<CoursePermission, string> = {
   manage_channels: "Manage chat channels",
   view_reports: "See reports and dashboards",
   manage_course: "Edit course settings",
+  manage_schedule: "Build the schedule and run sheets",
 };
 
 export const ROLE_DEFAULT_PERMISSIONS: Record<CourseRole, readonly CoursePermission[]> = {
-  superintendent: ["add_people", "view_crew_chat", "manage_channels", "view_reports", "manage_course"],
-  assistant: ["view_crew_chat", "manage_channels", "view_reports"],
+  superintendent: ["add_people", "view_crew_chat", "manage_channels", "view_reports", "manage_course", "manage_schedule"],
+  assistant: ["view_crew_chat", "manage_channels", "view_reports", "manage_schedule"],
   owner_gm: ["view_reports"],
   crew: [],
 };

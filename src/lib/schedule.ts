@@ -1,0 +1,355 @@
+// Schedule: shared names and date helpers, and the starter program.
+// The annual program is a projection (like a budget): which weeks each task
+// should happen in, and on which days. It holds no hours; the crew log the
+// hours they actually spend on each task day by day.
+
+export const CATEGORIES = [
+  { key: "mowing", label: "Mowing", color: "#5cbf5c" },
+  { key: "cultural", label: "Cultural", color: "#a0764a" },
+  { key: "fertility", label: "Fertility", color: "#38a9e8" },
+  { key: "chemical", label: "Plant protection", color: "#7c5cff" },
+  { key: "bunkers", label: "Bunkers", color: "#f2c94c" },
+  { key: "irrigation", label: "Irrigation", color: "#2fb6b0" },
+  { key: "setup", label: "Course setup", color: "#f08a5d" },
+  { key: "equipment", label: "Equipment", color: "#8a8178" },
+  { key: "project", label: "Projects", color: "#e5484d" },
+  { key: "other", label: "Other", color: "#9aa3ad" },
+] as const;
+export type Category = (typeof CATEGORIES)[number]["key"];
+export const categoryInfo = (k: string) =>
+  CATEGORIES.find((c) => c.key === k) ?? CATEGORIES[CATEGORIES.length - 1];
+
+export const AREAS = [
+  "Greens",
+  "Tees",
+  "Approaches",
+  "Fairways",
+  "Rough",
+  "Bunkers",
+  "Surrounds",
+  "Whole course",
+] as const;
+
+export const WEEKDAYS = [
+  "Sun",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+] as const;
+
+export const EQUIPMENT_KINDS = [
+  { key: "greens_mower", label: "Greens mower" },
+  { key: "tee_mower", label: "Tee / approach mower" },
+  { key: "fairway_mower", label: "Fairway mower" },
+  { key: "rough_mower", label: "Rough mower" },
+  { key: "roller", label: "Greens roller" },
+  { key: "bunker_rake", label: "Bunker rake" },
+  { key: "sprayer", label: "Sprayer" },
+  { key: "spreader", label: "Spreader" },
+  { key: "topdresser", label: "Topdresser" },
+  { key: "aerator", label: "Aerator" },
+  { key: "verticutter", label: "Verticutter" },
+  { key: "blower", label: "Blower" },
+  { key: "utility", label: "Utility vehicle" },
+  { key: "other", label: "Other" },
+] as const;
+export const equipmentKindLabel = (k: string) =>
+  EQUIPMENT_KINDS.find((e) => e.key === k)?.label ?? "Other";
+
+export type ProgramSchedule = { weeks: number[]; days: number[] };
+export type ProgramTask = {
+  id: string;
+  year: number;
+  name: string;
+  category: Category;
+  areas: string[];
+  schedule: ProgramSchedule;
+  notes: string | null;
+  sort: number;
+};
+
+// ---- ISO weeks (Monday-start; week 1 holds the year's first Thursday) ----
+
+const DAY = 86_400_000;
+
+export function weeksInYear(year: number): number {
+  const dec28 = new Date(Date.UTC(year, 11, 28));
+  return isoWeek(dec28).week;
+}
+
+export function isoWeek(d: Date): { year: number; week: number } {
+  const t = new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
+  const day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day);
+  const y = t.getUTCFullYear();
+  const week = Math.ceil(((t.getTime() - Date.UTC(y, 0, 1)) / DAY + 1) / 7);
+  return { year: y, week };
+}
+
+// The Monday of an ISO week, as a UTC date.
+export function weekStart(year: number, week: number): Date {
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const day = jan4.getUTCDay() || 7;
+  return new Date(jan4.getTime() + (1 - day + (week - 1) * 7) * DAY);
+}
+
+// The month (1-12) a week belongs to: the month of its Thursday.
+export function weekMonth(year: number, week: number): number {
+  return new Date(weekStart(year, week).getTime() + 3 * DAY).getUTCMonth() + 1;
+}
+
+export const MONTH_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+// Planned occurrences of a task in one week: one per chosen day, or one
+// "any day" occurrence when no days are chosen.
+export function occurrencesInWeek(s: ProgramSchedule, week: number): number {
+  if (!s.weeks.includes(week)) return 0;
+  return s.days.length || 1;
+}
+export function occurrencesInYear(s: ProgramSchedule): number {
+  return s.weeks.length * (s.days.length || 1);
+}
+
+export function cleanSchedule(raw: unknown, year: number): ProgramSchedule {
+  const s = (raw ?? {}) as Partial<ProgramSchedule>;
+  const max = weeksInYear(year);
+  const nums = (a: unknown, lo: number, hi: number) =>
+    Array.isArray(a)
+      ? [
+          ...new Set(
+            a
+              .map(Number)
+              .filter((n) => Number.isInteger(n) && n >= lo && n <= hi),
+          ),
+        ].sort((x, y) => x - y)
+      : [];
+  return { weeks: nums(s.weeks, 1, max), days: nums(s.days, 0, 6) };
+}
+
+// ---- Starter program ----
+
+const WARM = /bermuda|zoysia|paspalum|st\.? ?augustine|kikuyu|centipede/i;
+
+export type Climate = "warm" | "cool";
+export function climateFor(turfTypes: string[]): Climate {
+  return turfTypes.some((t) => WARM.test(t)) ? "warm" : "cool";
+}
+
+type Template = {
+  name: string;
+  category: Category;
+  areas: string[];
+  // Which weeks: every open week, growing-season weeks, or certain months.
+  when:
+    | {
+        season: "open" | "growing" | "disease";
+        every?: number;
+        offset?: number;
+      }
+    | { months: Record<Climate, number[]> };
+  days?: number[];
+  notes?: string;
+};
+
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+
+const TEMPLATES: Template[] = [
+  {
+    name: "Mow greens",
+    category: "mowing",
+    areas: ["Greens"],
+    when: { season: "open" },
+    days: EVERY_DAY,
+  },
+  {
+    name: "Change cups",
+    category: "setup",
+    areas: ["Greens"],
+    when: { season: "open" },
+    days: EVERY_DAY,
+  },
+  {
+    name: "Rake bunkers",
+    category: "bunkers",
+    areas: ["Bunkers"],
+    when: { season: "open" },
+    days: EVERY_DAY,
+  },
+  {
+    name: "Roll greens",
+    category: "mowing",
+    areas: ["Greens"],
+    when: { season: "open" },
+    days: [2, 4, 6],
+  },
+  {
+    name: "Mow tees and approaches",
+    category: "mowing",
+    areas: ["Tees", "Approaches"],
+    when: { season: "open" },
+    days: [2, 4, 6],
+  },
+  {
+    name: "Mow fairways",
+    category: "mowing",
+    areas: ["Fairways"],
+    when: { season: "open" },
+    days: [1, 3, 5],
+  },
+  {
+    name: "Mow rough",
+    category: "mowing",
+    areas: ["Rough"],
+    when: { season: "open" },
+    days: [1, 4],
+  },
+  {
+    name: "Fill divots",
+    category: "cultural",
+    areas: ["Tees", "Fairways"],
+    when: { season: "open" },
+    days: [1, 4],
+  },
+  {
+    name: "Edge bunkers",
+    category: "bunkers",
+    areas: ["Bunkers"],
+    when: { season: "open", every: 4 },
+  },
+  {
+    name: "Irrigation system check",
+    category: "irrigation",
+    areas: ["Whole course"],
+    when: { season: "open", every: 2 },
+    days: [1],
+  },
+  {
+    name: "Grind and set reels",
+    category: "equipment",
+    areas: [],
+    when: { season: "open", every: 6 },
+  },
+  {
+    name: "Light topdress greens",
+    category: "cultural",
+    areas: ["Greens"],
+    when: { season: "growing", every: 2 },
+  },
+  {
+    name: "Verticut greens",
+    category: "cultural",
+    areas: ["Greens"],
+    when: { season: "growing", every: 4, offset: 1 },
+  },
+  {
+    name: "Foliar feed greens",
+    category: "fertility",
+    areas: ["Greens"],
+    when: { season: "growing", every: 2, offset: 1 },
+  },
+  {
+    name: "Granular fertilizer",
+    category: "fertility",
+    areas: ["Tees", "Fairways", "Rough"],
+    when: { season: "growing", every: 4 },
+    notes: "Products and rates are set by the superintendent.",
+  },
+  {
+    name: "Preventive fungicide, greens",
+    category: "chemical",
+    areas: ["Greens"],
+    when: { season: "disease", every: 3 },
+    notes: "Products and rates are set by the superintendent.",
+  },
+  {
+    name: "Pre-emergent herbicide",
+    category: "chemical",
+    areas: ["Whole course"],
+    when: { months: { warm: [2, 9], cool: [3, 9] } },
+    notes: "Products and rates are set by the superintendent.",
+  },
+  {
+    name: "Core aerify greens",
+    category: "cultural",
+    areas: ["Greens"],
+    when: { months: { warm: [6, 8], cool: [4, 9] } },
+  },
+  {
+    name: "Aerify fairways",
+    category: "cultural",
+    areas: ["Fairways"],
+    when: { months: { warm: [6], cool: [9] } },
+  },
+];
+
+const GROWING: Record<Climate, number[]> = {
+  warm: [4, 5, 6, 7, 8, 9, 10],
+  cool: [3, 4, 5, 6, 9, 10, 11],
+};
+const DISEASE: Record<Climate, number[]> = {
+  warm: [6, 7, 8, 9],
+  cool: [5, 6, 7, 8],
+};
+
+// The starter program for a year: tasks placed in the weeks the course is
+// open, using the season it keeps (open months) and its climate.
+export function starterProgram(
+  year: number,
+  openMonths: number[] | null,
+  climate: Climate,
+): Omit<ProgramTask, "id">[] {
+  const open = openMonths?.length
+    ? openMonths
+    : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const all = Array.from({ length: weeksInYear(year) }, (_, i) => i + 1);
+  const inMonths = (months: number[]) =>
+    all.filter(
+      (w) =>
+        months.includes(weekMonth(year, w)) &&
+        open.includes(weekMonth(year, w)),
+    );
+  return TEMPLATES.map((t, i) => {
+    let weeks: number[];
+    if ("months" in t.when) {
+      // The first week of each of those months.
+      weeks = t.when.months[climate].flatMap((m) => inMonths([m]).slice(0, 1));
+    } else {
+      const base =
+        t.when.season === "open"
+          ? inMonths(open)
+          : inMonths(
+              t.when.season === "growing" ? GROWING[climate] : DISEASE[climate],
+            );
+      const every = t.when.every ?? 1;
+      const offset = t.when.offset ?? 0;
+      weeks = base.filter((_, idx) => idx % every === offset % every);
+    }
+    return {
+      year,
+      name: t.name,
+      category: t.category,
+      areas: t.areas,
+      schedule: { weeks, days: t.days ?? [] },
+      notes: t.notes ?? null,
+      sort: i,
+    };
+  }).filter((t) => t.schedule.weeks.length);
+}
