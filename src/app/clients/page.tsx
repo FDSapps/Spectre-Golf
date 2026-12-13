@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { supabaseForUser } from "@/lib/supabase";
-import { getMe } from "@/lib/people";
+import { getMe, staffView } from "@/lib/people";
 import { buildNav } from "@/lib/shell";
 import {
   courseCard,
@@ -36,7 +36,7 @@ export default async function ClientsPage({
   searchParams: Promise<{ view?: string; section?: string }>;
 }) {
   const me = await getMe();
-  if (!me?.isStaff) redirect("/");
+  if (!me || !staffView(me)) redirect("/");
   const { view: rawView, section } = await searchParams;
   const view = rawView === "clients" ? "clients" : "courses";
 

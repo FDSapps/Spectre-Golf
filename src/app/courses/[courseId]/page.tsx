@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getMe } from "@/lib/people";
+import { getMe, staffView } from "@/lib/people";
 import { getCourseAccess } from "@/lib/shell";
 import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
 import { chatConfigured } from "@/lib/stream";
@@ -15,7 +15,12 @@ type MemberRow = {
   person_id: string;
   role: CourseRole;
   status: MemberFacts["status"];
-  person: { full_name: string; phone: string | null; email: string | null; preferred_language: string } | null;
+  person: {
+    full_name: string;
+    phone: string | null;
+    email: string | null;
+    preferred_language: string;
+  } | null;
 };
 
 // A course's own page: the ControlPoint record layout. Crew go to Crew Chat.
@@ -32,28 +37,43 @@ export default async function CoursePage({
   if (!me) notFound();
   const access = await getCourseAccess(me, courseId);
   if (!access) notFound();
-  if (!access.overview) redirect(access.chat ? `/courses/${courseId}/chat` : "/");
+  if (!access.overview)
+    redirect(access.chat ? `/courses/${courseId}/chat` : "/");
 
   const db = access.role ? await supabaseForUser() : supabaseAdmin();
-  const [{ data: course }, { data: rows }, { data: grants }] = await Promise.all([
-    db.from("courses").select("id, name, country, holes, timezone, created_at").eq("id", courseId).single(),
-    db
-      .from("course_members")
-      .select("person_id, role, status, person:people!course_members_person_id_fkey(full_name, phone, email, preferred_language)")
-      .eq("course_id", courseId),
-    db.from("member_permissions").select("person_id, permission").eq("course_id", courseId),
-  ]);
+  const [{ data: course }, { data: rows }, { data: grants }] =
+    await Promise.all([
+      db
+        .from("courses")
+        .select("id, name, country, holes, timezone, created_at")
+        .eq("id", courseId)
+        .single(),
+      db
+        .from("course_members")
+        .select(
+          "person_id, role, status, person:people!course_members_person_id_fkey(full_name, phone, email, preferred_language)",
+        )
+        .eq("course_id", courseId),
+      db
+        .from("member_permissions")
+        .select("person_id, permission")
+        .eq("course_id", courseId),
+    ]);
   if (!course) notFound();
 
-  const members: MemberFacts[] = ((rows ?? []) as unknown as MemberRow[]).map((r) => ({
-    personId: r.person_id,
-    fullName: r.person?.full_name ?? "Unknown",
-    role: r.role,
-    status: r.status,
-    contact: r.person?.phone ?? r.person?.email ?? null,
-    language: r.person?.preferred_language ?? "en",
-    extra: (grants ?? []).filter((g) => g.person_id === r.person_id).map((g) => g.permission as CoursePermission),
-  }));
+  const members: MemberFacts[] = ((rows ?? []) as unknown as MemberRow[]).map(
+    (r) => ({
+      personId: r.person_id,
+      fullName: r.person?.full_name ?? "Unknown",
+      role: r.role,
+      status: r.status,
+      contact: r.person?.phone ?? r.person?.email ?? null,
+      language: r.person?.preferred_language ?? "en",
+      extra: (grants ?? [])
+        .filter((g) => g.person_id === r.person_id)
+        .map((g) => g.permission as CoursePermission),
+    }),
+  );
 
   const { attention, cards } = courseSections(
     {
@@ -66,13 +86,22 @@ export default async function CoursePage({
       createdAt: course.created_at,
     },
     members,
-    { isStaff: me.isStaff, canSettings: access.settings, canPeople: access.people, canChat: access.chat, chatOn: chatConfigured() },
+    {
+      isStaff: staffView(me),
+      canSettings: access.settings,
+      canPeople: access.people,
+      canChat: access.chat,
+      chatOn: chatConfigured(),
+    },
   );
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
-      {me.isStaff && (
-        <nav aria-label="Breadcrumb" className="hidden flex-wrap sm:flex items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
+      {staffView(me) && (
+        <nav
+          aria-label="Breadcrumb"
+          className="hidden flex-wrap sm:flex items-center gap-2 text-[12.5px] text-[var(--ink-3)]"
+        >
           <Link href="/clients" className="text-[var(--accent)]">
             Clients &amp; Courses
           </Link>
@@ -87,21 +116,36 @@ export default async function CoursePage({
         </nav>
       )}
 
-      <section aria-label="Course" className="card flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
+      <section
+        aria-label="Course"
+        className="card flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3"
+      >
         <div className="flex min-w-[220px] flex-col">
           <h1 className="text-[22px] font-bold leading-tight">{course.name}</h1>
           <span className="text-[12.5px] text-[var(--ink-2)]">
-            {[access.course.clientName, course.country, course.holes && `${course.holes} holes`].filter(Boolean).join(" · ") || "No details yet"}
+            {[
+              access.course.clientName,
+              course.country,
+              course.holes && `${course.holes} holes`,
+            ]
+              .filter(Boolean)
+              .join(" · ") || "No details yet"}
           </span>
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
           {access.chat && (
-            <Link href={`/courses/${courseId}/chat`} className="btn flex items-center text-sm">
+            <Link
+              href={`/courses/${courseId}/chat`}
+              className="btn flex items-center text-sm"
+            >
               Crew Chat
             </Link>
           )}
           {access.settings && (
-            <Link href={`/courses/${courseId}/settings`} className="btn flex items-center text-sm">
+            <Link
+              href={`/courses/${courseId}/settings`}
+              className="btn flex items-center text-sm"
+            >
               Settings
             </Link>
           )}
