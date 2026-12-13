@@ -17,7 +17,12 @@ export type SectionCard = {
   facts: Field[];
   more?: string;
   groups: { title: string; fields: Field[] }[];
-  tables?: { title: string; head: string[]; rows: string[][]; empty?: string }[];
+  tables?: {
+    title: string;
+    head: string[];
+    rows: string[][];
+    empty?: string;
+  }[];
   actions?: { label: string; href: string; primary?: boolean }[];
   note?: string;
   avatar?: string; // initials shown on the card, for people
@@ -52,7 +57,13 @@ export function SectionCards({
 }) {
   const [open, setOpen] = useState<string | null>(initial ?? null);
   const [showEmpty, setShowEmpty] = useState(false);
-  const card = cards.find((c) => c.id === open);
+  // Desktop always shows a card (the first until one is picked); phones show
+  // the stack until a card is tapped.
+  const card =
+    cards.find((c) => c.id === open) ??
+    cards.find((c) => c.variant !== "add") ??
+    cards[0];
+  const selected = card;
 
   // Keep the open section in the address, so a link or refresh lands on it.
   useEffect(() => {
@@ -73,17 +84,30 @@ export function SectionCards({
                 <>
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="font-semibold">{a.title}</span>
-                    <span className="text-xs text-[var(--ink-2)]">{a.detail}</span>
+                    <span className="text-xs text-[var(--ink-2)]">
+                      {a.detail}
+                    </span>
                   </span>
-                  <span className="whitespace-nowrap text-xs text-[var(--accent)]">{a.go.label} ›</span>
+                  <span className="whitespace-nowrap text-xs text-[var(--accent)]">
+                    {a.go.label} ›
+                  </span>
                 </>
               );
               return a.go.href ? (
-                <Link key={a.title} href={a.go.href} className={`att ${a.tone}`}>
+                <Link
+                  key={a.title}
+                  href={a.go.href}
+                  className={`att ${a.tone}`}
+                >
                   {inner}
                 </Link>
               ) : (
-                <button key={a.title} type="button" className={`att ${a.tone}`} onClick={() => setOpen(a.go.section ?? null)}>
+                <button
+                  key={a.title}
+                  type="button"
+                  className={`att ${a.tone}`}
+                  onClick={() => setOpen(a.go.section ?? null)}
+                >
                   {inner}
                 </button>
               );
@@ -92,58 +116,67 @@ export function SectionCards({
         </section>
       )}
 
-      <div className="flex flex-wrap items-start gap-4">
-        <section aria-label="Sections" className="flex min-w-0 flex-[999_1_520px] flex-col gap-2.5">
+      {/* ControlPoint section layout: a narrow stack of cards on the left,
+          the chosen card filling the wide area on the right. On phones the
+          stack is the page and a card opens full screen. */}
+      <div className="flex min-h-[60vh] items-stretch overflow-hidden rounded-xl border border-[var(--hair)] bg-[var(--panel)]">
+        <section
+          aria-label="Sections"
+          className="flex w-full shrink-0 flex-col gap-2 border-[var(--hair)] bg-[var(--panel)] p-3 md:w-[260px] md:border-r lg:w-[280px]"
+        >
           {toolbar}
-          <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(250px,1fr))]">
-            {cards.map((c) => (
+          {cards.map((c) => {
+            const on = selected?.id === c.id;
+            return (
               <button
                 key={c.id}
                 type="button"
-                className={`sec-card ${c.variant === "add" ? "sec-card-add" : ""}`}
-                aria-pressed={open === c.id}
-                onClick={() => setOpen(open === c.id ? null : c.id)}
+                className={`sec-item ${c.variant === "add" ? "sec-item-add" : ""}`}
+                aria-pressed={on}
+                onClick={() => setOpen(c.id)}
               >
-                <span className="flex w-full items-center justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    {(c.avatar || c.photoUrl) && <Avatar text={c.avatar} photoUrl={c.photoUrl} size={40} />}
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-sm font-semibold">{c.title}</span>
-                      {c.subtitle && <span className="truncate text-xs text-[var(--ink-3)]">{c.subtitle}</span>}
-                    </span>
+                {(c.avatar || c.photoUrl) && (
+                  <Avatar text={c.avatar} photoUrl={c.photoUrl} size={32} />
+                )}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm font-semibold">
+                    {c.title}
                   </span>
                   {c.variant !== "add" && (
-                    <span className={`pill p-${c.pill.tone}`}>
-                      <i />
-                      {c.pill.label}
+                    <span className="truncate text-xs">
+                      <span className={`tone-${c.pill.tone}`}>
+                        {c.pill.label}
+                      </span>
+                      {c.subtitle && (
+                        <span className="sec-item-sub"> · {c.subtitle}</span>
+                      )}
                     </span>
                   )}
                 </span>
-                <span className="flex w-full flex-col gap-1.5">
-                  {c.facts.map((f) => (
-                    <span key={f.k} className="sec-fact">
-                      <span>{f.k}</span>
-                      <span>{filled(f) ? f.v : "—"}</span>
-                    </span>
-                  ))}
-                </span>
-                {c.more && <span className="text-xs text-[var(--accent)]">{c.more}</span>}
               </button>
-            ))}
-          </div>
-          {notInUse && <p className="text-xs text-[var(--ink-3)]">{notInUse}</p>}
+            );
+          })}
+          {notInUse && (
+            <p className="px-1 text-xs text-[var(--ink-3)]">{notInUse}</p>
+          )}
         </section>
 
         {card && (
           <aside
             aria-label={card.title}
-            className="fixed inset-0 z-40 flex flex-col gap-3.5 overflow-y-auto bg-[var(--panel)] p-4 md:static md:z-auto md:max-w-[480px] md:flex-[1_1_400px] md:rounded-xl md:border md:border-[var(--hair-2)] md:px-[18px]"
+            className={`${open ? "fixed inset-0 z-40 flex" : "hidden md:flex"} min-w-0 flex-col gap-4 overflow-y-auto bg-[var(--panel)] p-4 md:static md:z-auto md:flex-1 md:px-6 md:py-5`}
           >
-            <div className="flex items-center gap-2.5">
-              {(card.avatar || card.photoUrl) && <Avatar text={card.avatar} photoUrl={card.photoUrl} size={72} />}
+            <div className="flex items-center gap-3">
+              {(card.avatar || card.photoUrl) && (
+                <Avatar text={card.avatar} photoUrl={card.photoUrl} size={72} />
+              )}
               <div className="flex min-w-0 flex-col items-start gap-1">
-                <h2 className="text-base font-semibold">{card.title}</h2>
-                {card.subtitle && card.variant !== "add" && <span className="text-sm text-[var(--ink-2)]">{card.subtitle}</span>}
+                <h2 className="text-lg font-semibold">{card.title}</h2>
+                {card.subtitle && card.variant !== "add" && (
+                  <span className="text-sm text-[var(--ink-2)]">
+                    {card.subtitle}
+                  </span>
+                )}
               </div>
               {card.variant !== "add" && (
                 <span className={`pill p-${card.pill.tone} self-start`}>
@@ -155,32 +188,54 @@ export function SectionCards({
                 type="button"
                 onClick={() => setOpen(null)}
                 aria-label="Close"
-                className="ml-auto flex h-11 w-11 items-center justify-center rounded-full text-xl text-[var(--ink-3)] hover:bg-[var(--soft)]"
+                className="ml-auto flex h-11 w-11 items-center justify-center rounded-full text-xl text-[var(--ink-3)] hover:bg-[var(--soft)] md:hidden"
               >
                 ×
               </button>
             </div>
 
-            {card.groups.map((g) => {
-              const shown = g.fields.filter((f) => showEmpty || filled(f));
-              if (!shown.length) return null;
-              return (
-                <div key={g.title} className="flex flex-col gap-2 border-t border-[var(--hair)] pt-2.5">
-                  <span className="lbl">{g.title}</span>
-                  <dl className="kv">
-                    {shown.map((f) => (
-                      <div key={f.k} className={`contents ${f.wide ? "[&>dd]:col-span-2" : ""}`}>
-                        <dt>{f.k}</dt>
-                        <dd>{filled(f) ? f.v : "—"}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              );
-            })}
+            {card.facts.length > 0 && (
+              <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(160px,1fr))]">
+                {card.facts.map((f) => (
+                  <div key={f.k} className="stat">
+                    <span className="lbl">{f.k}</span>
+                    <span className="stat-v">{filled(f) ? f.v : "—"}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid gap-x-8 gap-y-4 xl:grid-cols-2">
+              {card.groups.map((g) => {
+                const shown = g.fields.filter((f) => showEmpty || filled(f));
+                if (!shown.length) return null;
+                return (
+                  <div
+                    key={g.title}
+                    className="flex flex-col gap-2 border-t border-[var(--hair)] pt-2.5"
+                  >
+                    <span className="lbl">{g.title}</span>
+                    <dl className="kv">
+                      {shown.map((f) => (
+                        <div
+                          key={f.k}
+                          className={`contents ${f.wide ? "[&>dd]:col-span-2" : ""}`}
+                        >
+                          <dt>{f.k}</dt>
+                          <dd>{filled(f) ? f.v : "—"}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                );
+              })}
+            </div>
 
             {(card.chips ?? []).map((c) => (
-              <div key={c.title} className="flex flex-col gap-2 border-t border-[var(--hair)] pt-2.5">
+              <div
+                key={c.title}
+                className="flex flex-col gap-2 border-t border-[var(--hair)] pt-2.5"
+              >
                 <span className="lbl">{c.title}</span>
                 {c.items.length ? (
                   <ul className="flex flex-wrap gap-1.5">
@@ -191,7 +246,9 @@ export function SectionCards({
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-sm text-[var(--ink-3)]">{c.empty ?? "None yet."}</p>
+                  <p className="text-sm text-[var(--ink-3)]">
+                    {c.empty ?? "None yet."}
+                  </p>
                 )}
               </div>
             ))}
@@ -200,15 +257,22 @@ export function SectionCards({
               <div className="flex flex-col gap-1.5 border-t border-[var(--hair)] pt-2.5">
                 <span className="lbl">{card.text.title}</span>
                 {card.text.body ? (
-                  <p className="whitespace-pre-line text-sm leading-relaxed text-[var(--ink)]">{card.text.body}</p>
+                  <p className="whitespace-pre-line text-sm leading-relaxed text-[var(--ink)]">
+                    {card.text.body}
+                  </p>
                 ) : (
-                  <p className="text-sm text-[var(--ink-3)]">{card.text.empty}</p>
+                  <p className="text-sm text-[var(--ink-3)]">
+                    {card.text.empty}
+                  </p>
                 )}
               </div>
             )}
 
             {(card.tables ?? []).map((t) => (
-              <div key={t.title} className="flex flex-col gap-1.5 border-t border-[var(--hair)] pt-2.5">
+              <div
+                key={t.title}
+                className="flex flex-col gap-1.5 border-t border-[var(--hair)] pt-2.5"
+              >
                 <span className="lbl">{t.title}</span>
                 {t.rows.length ? (
                   <div className="overflow-x-auto">
@@ -232,17 +296,25 @@ export function SectionCards({
                     </table>
                   </div>
                 ) : (
-                  <p className="text-sm text-[var(--ink-3)]">{t.empty ?? "Nothing yet."}</p>
+                  <p className="text-sm text-[var(--ink-3)]">
+                    {t.empty ?? "Nothing yet."}
+                  </p>
                 )}
               </div>
             ))}
 
-            {card.note && <p className="text-sm text-[var(--ink-2)]">{card.note}</p>}
+            {card.note && (
+              <p className="text-sm text-[var(--ink-2)]">{card.note}</p>
+            )}
 
             {card.actions && card.actions.length > 0 && (
               <div className="flex flex-wrap gap-2 border-t border-[var(--hair)] pt-3">
                 {card.actions.map((a) => (
-                  <Link key={a.href} href={a.href} className={`${a.primary ? "btn-pri" : "btn"} flex items-center text-sm`}>
+                  <Link
+                    key={a.href}
+                    href={a.href}
+                    className={`${a.primary ? "btn-pri" : "btn"} flex items-center text-sm`}
+                  >
                     {a.label}
                   </Link>
                 ))}
@@ -251,7 +323,11 @@ export function SectionCards({
 
             {card.extra}
 
-            <EmptyToggle card={card} showEmpty={showEmpty} onToggle={() => setShowEmpty(!showEmpty)} />
+            <EmptyToggle
+              card={card}
+              showEmpty={showEmpty}
+              onToggle={() => setShowEmpty(!showEmpty)}
+            />
           </aside>
         )}
       </div>
@@ -259,26 +335,57 @@ export function SectionCards({
   );
 }
 
-function EmptyToggle({ card, showEmpty, onToggle }: { card: SectionCard; showEmpty: boolean; onToggle: () => void }) {
-  const hidden = card.groups.reduce((n, g) => n + g.fields.filter((f) => !filled(f)).length, 0);
+function EmptyToggle({
+  card,
+  showEmpty,
+  onToggle,
+}: {
+  card: SectionCard;
+  showEmpty: boolean;
+  onToggle: () => void;
+}) {
+  const hidden = card.groups.reduce(
+    (n, g) => n + g.fields.filter((f) => !filled(f)).length,
+    0,
+  );
   if (!hidden) return null;
   return (
     <div className="flex items-center justify-between border-t border-[var(--hair)] pt-2.5 text-xs text-[var(--ink-3)]">
       <span>
-        {hidden} empty {hidden === 1 ? "field" : "fields"} {showEmpty ? "shown" : "hidden"}
+        {hidden} empty {hidden === 1 ? "field" : "fields"}{" "}
+        {showEmpty ? "shown" : "hidden"}
       </span>
-      <button type="button" onClick={onToggle} className="min-h-9 text-xs text-[var(--accent)]">
+      <button
+        type="button"
+        onClick={onToggle}
+        className="min-h-9 text-xs text-[var(--accent)]"
+      >
         {showEmpty ? "Hide empty fields" : "Show empty fields"}
       </button>
     </div>
   );
 }
 
-function Avatar({ text, photoUrl, size }: { text?: string; photoUrl?: string | null; size: number }) {
+function Avatar({
+  text,
+  photoUrl,
+  size,
+}: {
+  text?: string;
+  photoUrl?: string | null;
+  size: number;
+}) {
   const style = { width: size, height: size, fontSize: Math.round(size / 3) };
   if (photoUrl)
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={photoUrl} alt="" style={style} className="shrink-0 rounded-full border border-[var(--hair-2)] object-cover" />;
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={photoUrl}
+        alt=""
+        style={style}
+        className="shrink-0 rounded-full border border-[var(--hair-2)] object-cover"
+      />
+    );
   return (
     <span
       style={style}

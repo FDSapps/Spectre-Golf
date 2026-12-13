@@ -228,7 +228,7 @@ export default async function PeoplePage({
   const counts = ROLE_ORDER.map((r) => [r, current.filter((m) => m.role === r).length] as const).filter(([, n]) => n);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 md:px-6">
+    <div className="px-4 py-6 md:px-6">
       <div className="mb-4 flex flex-wrap items-baseline gap-x-3">
         <h1 className="text-[22px] font-bold">People</h1>
         <span className="mono text-sm text-[var(--ink-3)]">

@@ -70,7 +70,7 @@ export default async function CoursePage({
   );
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-5 md:px-6">
+    <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
       {me.isStaff && (
         <nav aria-label="Breadcrumb" className="hidden flex-wrap sm:flex items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
           <Link href="/clients" className="text-[var(--accent)]">

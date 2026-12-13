@@ -298,3 +298,49 @@ body {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* ControlPoint section stack: compact cards down the left. */
+.sec-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: #e3e7ec;
+  padding: 10px 14px;
+  text-align: left;
+  color: var(--ink);
+}
+.sec-item:hover { background: #d9dee5; }
+.sec-item[aria-pressed="true"] {
+  background: #3d4f63;
+  border-color: var(--sky);
+  color: #fff;
+}
+.sec-item-sub { color: var(--ink-3); }
+.sec-item[aria-pressed="true"] .sec-item-sub { color: #c9d4df; }
+.sec-item-add { background: transparent; border: 1px dashed var(--hair-2); }
+.tone-ok { color: var(--ok); }
+.tone-warn { color: #97600a; }
+.tone-bad { color: var(--bad); }
+.tone-wait { color: var(--ink-2); }
+.tone-acc { color: var(--accent); }
+.sec-item[aria-pressed="true"] .tone-ok { color: #7fe0b0; }
+.sec-item[aria-pressed="true"] .tone-warn { color: #f3c46b; }
+.sec-item[aria-pressed="true"] .tone-bad { color: #ff9ea3; }
+.sec-item[aria-pressed="true"] .tone-wait { color: #dbe3ea; }
+.sec-item[aria-pressed="true"] .tone-acc { color: #9fd6f7; }
+
+/* Summary numbers at the top of a section's detail. */
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--panel-2);
+  padding: 10px 12px;
+}
+.stat-v { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
