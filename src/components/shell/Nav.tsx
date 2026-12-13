@@ -2,12 +2,34 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Icon } from "./icons";
 import type { NavItem } from "./nav";
 
-function isActive(pathname: string, href: string) {
-  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
+function isActive(pathname: string, it: NavItem) {
+  if (it.href === "/" || it.exact) return pathname === it.href;
+  return pathname === it.href || pathname.startsWith(it.href + "/");
+}
+
+// Items, with a divider where the course's own places end.
+function Items({ items, pathname }: { items: NavItem[]; pathname: string }) {
+  return (
+    <>
+      {items.map((it, i) => {
+        const on = isActive(pathname, it);
+        const split = i > 0 && items[i - 1].group === "course" && it.group !== "course";
+        return (
+          <Fragment key={it.href}>
+            {split && <hr className="rail-split" />}
+            <Link href={it.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
+              <Icon name={it.icon} />
+              <span>{it.label}</span>
+            </Link>
+          </Fragment>
+        );
+      })}
+    </>
+  );
 }
 
 // The labelled icon rail on the left (tablet and desktop).
@@ -15,12 +37,7 @@ export function Rail({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Areas" className="rail hidden w-[88px] shrink-0 flex-col gap-1.5 overflow-y-auto bg-[var(--navy)] px-2 py-2.5 md:flex">
-      {items.map((it) => (
-        <Link key={it.href} href={it.href} className={isActive(pathname, it.href) ? "on" : ""} aria-current={isActive(pathname, it.href) ? "page" : undefined}>
-          <Icon name={it.icon} />
-          <span>{it.label}</span>
-        </Link>
-      ))}
+      <Items items={items} pathname={pathname} />
     </nav>
   );
 }
@@ -51,12 +68,7 @@ export function PhoneMenu({ items }: { items: NavItem[] }) {
                 <Icon name="close" />
               </button>
             </div>
-            {items.map((it) => (
-              <Link key={it.href} href={it.href} className={isActive(pathname, it.href) ? "on" : ""} aria-current={isActive(pathname, it.href) ? "page" : undefined}>
-                <Icon name={it.icon} />
-                <span>{it.label}</span>
-              </Link>
-            ))}
+            <Items items={items} pathname={pathname} />
           </nav>
         </div>
       )}

@@ -162,3 +162,95 @@ body {
     display: none;
   }
 }
+
+/* Rail divider between the course's own places and the rest. */
+.rail-split {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* Status pills. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  border-radius: 10px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.p-wait { color: var(--ink-2); background: var(--soft); }
+.p-ok { color: var(--ok); background: var(--ok-wash); }
+.p-warn { color: #97600a; background: rgba(176, 112, 10, 0.12); }
+.p-bad { color: var(--bad); background: var(--bad-wash); }
+.p-acc { color: var(--accent); background: var(--accent-wash); }
+
+/* Section cards (ControlPoint record layout). */
+.sec-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--hair);
+  background: var(--panel);
+  padding: 14px;
+  text-align: left;
+}
+.sec-card:hover { border-color: var(--hair-2); }
+.sec-card[aria-pressed="true"] {
+  border-color: var(--accent-line);
+  background: var(--accent-wash);
+}
+.sec-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.sec-fact > span:first-child { color: var(--ink-3); }
+.sec-fact > span:last-child { text-align: right; }
+.kv {
+  display: grid;
+  grid-template-columns: minmax(110px, 40%) 1fr;
+  gap: 7px 14px;
+  font-size: 13.5px;
+}
+.kv dt { color: var(--ink-3); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.att {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  border-left-width: 1px;
+  background: var(--panel);
+  padding: 10px 12px;
+  text-align: left;
+}
+.att.bad { border-color: rgba(196, 45, 54, 0.35); background: rgba(206, 48, 57, 0.05); }
+.att.warn { border-color: rgba(176, 112, 10, 0.35); background: rgba(176, 112, 10, 0.06); }
+.att.info { border-color: var(--accent-line); background: var(--accent-wash); }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--hair);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.tbl td { padding: 7px 8px; border-bottom: 1px solid var(--hair); }

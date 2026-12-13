@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getMe } from "@/lib/people";
 import { ROLE_LABELS } from "@/lib/access";
-import { buildNav, chatOnly, getCourseAccess } from "@/lib/shell";
+import { buildNav } from "@/lib/shell";
 import { AppShell } from "@/components/shell/AppShell";
 import { PasskeyOffer } from "@/components/PasskeyOffer";
 
@@ -11,14 +11,12 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
   const me = await getMe();
 
-  // Crew go straight to Crew Chat.
-  if (me && chatOnly(me) && me.courses.length === 1) redirect(`/courses/${me.courses[0].courseId}/chat`);
-
-  // With one course, its screens sit in the menu from the start.
-  const only = me && me.courses.length === 1 ? await getCourseAccess(me, me.courses[0].courseId) : null;
+  // Someone at a single course goes straight in: crew to Crew Chat,
+  // everyone else to the course page.
+  if (me && !me.isStaff && me.courses.length === 1) redirect(`/courses/${me.courses[0].courseId}`);
 
   return (
-    <AppShell me={me} course={only?.course} nav={buildNav(me, only ?? undefined)}>
+    <AppShell me={me} nav={buildNav(me)}>
       <div className="mx-auto max-w-3xl px-4 py-6 md:px-6">
         {me ? (
           <>

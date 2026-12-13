@@ -1,16 +1,121 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getMe } from "@/lib/people";
 import { getCourseAccess } from "@/lib/shell";
+import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
+import { chatConfigured } from "@/lib/stream";
+import { courseSections, type MemberFacts } from "@/lib/course-sections";
+import type { CoursePermission, CourseRole } from "@/lib/access";
+import { SectionCards } from "@/components/SectionCards";
+import { PasskeyOffer } from "@/components/PasskeyOffer";
 
-// A course's front door. Until the module pages are built it opens Crew Chat,
-// or People for owners/GMs who aren't in chat.
-export default async function CoursePage({ params }: { params: Promise<{ courseId: string }> }) {
+export const dynamic = "force-dynamic";
+
+type MemberRow = {
+  person_id: string;
+  role: CourseRole;
+  status: MemberFacts["status"];
+  person: { full_name: string; phone: string | null; email: string | null; preferred_language: string } | null;
+};
+
+// A course's own page: the ControlPoint record layout. Crew go to Crew Chat.
+export default async function CoursePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ courseId: string }>;
+  searchParams: Promise<{ section?: string }>;
+}) {
   const { courseId } = await params;
+  const { section } = await searchParams;
   const me = await getMe();
   if (!me) notFound();
   const access = await getCourseAccess(me, courseId);
   if (!access) notFound();
-  if (access.chat) redirect(`/courses/${courseId}/chat`);
-  if (access.people) redirect(`/courses/${courseId}/people`);
-  redirect("/");
+  if (!access.overview) redirect(access.chat ? `/courses/${courseId}/chat` : "/");
+
+  const db = access.role ? await supabaseForUser() : supabaseAdmin();
+  const [{ data: course }, { data: rows }, { data: grants }] = await Promise.all([
+    db.from("courses").select("id, name, country, holes, timezone, created_at").eq("id", courseId).single(),
+    db
+      .from("course_members")
+      .select("person_id, role, status, person:people!course_members_person_id_fkey(full_name, phone, email, preferred_language)")
+      .eq("course_id", courseId),
+    db.from("member_permissions").select("person_id, permission").eq("course_id", courseId),
+  ]);
+  if (!course) notFound();
+
+  const members: MemberFacts[] = ((rows ?? []) as unknown as MemberRow[]).map((r) => ({
+    personId: r.person_id,
+    fullName: r.person?.full_name ?? "Unknown",
+    role: r.role,
+    status: r.status,
+    contact: r.person?.phone ?? r.person?.email ?? null,
+    language: r.person?.preferred_language ?? "en",
+    extra: (grants ?? []).filter((g) => g.person_id === r.person_id).map((g) => g.permission as CoursePermission),
+  }));
+
+  const { attention, cards } = courseSections(
+    {
+      id: course.id,
+      name: course.name,
+      country: course.country,
+      holes: course.holes,
+      timezone: course.timezone,
+      clientName: access.course.clientName,
+      createdAt: course.created_at,
+    },
+    members,
+    { isStaff: me.isStaff, canSettings: access.settings, canPeople: access.people, canChat: access.chat, chatOn: chatConfigured() },
+  );
+
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-5 md:px-6">
+      {me.isStaff && (
+        <nav aria-label="Breadcrumb" className="hidden flex-wrap sm:flex items-center gap-2 text-[12.5px] text-[var(--ink-3)]">
+          <Link href="/clients" className="text-[var(--accent)]">
+            Clients &amp; Courses
+          </Link>
+          {access.course.clientName && (
+            <>
+              <span>/</span>
+              <span>{access.course.clientName}</span>
+            </>
+          )}
+          <span>/</span>
+          <span className="font-semibold text-[var(--ink)]">{course.name}</span>
+        </nav>
+      )}
+
+      <section aria-label="Course" className="card flex flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
+        <div className="flex min-w-[220px] flex-col">
+          <h1 className="text-[22px] font-bold leading-tight">{course.name}</h1>
+          <span className="text-[12.5px] text-[var(--ink-2)]">
+            {[access.course.clientName, course.country, course.holes && `${course.holes} holes`].filter(Boolean).join(" · ") || "No details yet"}
+          </span>
+        </div>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {access.chat && (
+            <Link href={`/courses/${courseId}/chat`} className="btn flex items-center text-sm">
+              Crew Chat
+            </Link>
+          )}
+          {access.settings && (
+            <Link href={`/courses/${courseId}/settings`} className="btn flex items-center text-sm">
+              Settings
+            </Link>
+          )}
+        </div>
+      </section>
+
+      <PasskeyOffer />
+
+      <SectionCards
+        attention={attention}
+        cards={cards}
+        initial={cards.some((c) => c.id === section) ? section : undefined}
+        notInUse="Module sections (Weather, Ground Sensors, Stress Maps, Irrigation, Fertility and the rest) appear here as each one is built and connected."
+      />
+    </div>
+  );
 }

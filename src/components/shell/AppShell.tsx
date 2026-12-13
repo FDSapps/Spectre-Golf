@@ -25,7 +25,7 @@ export function AppShell({
 }) {
   const others = (me?.courses ?? []).filter((c) => c.courseId !== course?.id);
   const role = course && me?.courses.find((c) => c.courseId === course.id)?.role;
-  const today = courseDate(course?.timezone);
+  const today = course ? courseDate(course.timezone, true) : courseDate(null);
 
   return (
     <div className="shell flex h-dvh flex-col bg-[var(--ground)] text-[var(--ink)]">
@@ -33,11 +33,18 @@ export function AppShell({
         <PhoneMenu items={nav} />
         <Brand />
 
-        {course && (
+        <span className="hidden h-6 w-px bg-white/15 sm:block" aria-hidden="true" />
+
+        {course ? (
+          // Inside a course: which course, with a switcher.
           <Dropdown className="min-w-0">
-            <summary className="flex h-9 min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-white/10 px-3 text-sm font-medium">
-              <span className="truncate">{course.name}</span>
-              {course.holes && <span className="hidden text-[#93b0c8] sm:inline">· {course.holes} holes</span>}
+            <summary className="flex min-h-10 min-w-0 cursor-pointer list-none items-center gap-2 rounded-lg px-2 hover:bg-white/[.06]">
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span className="truncate text-sm font-semibold">{course.name}</span>
+                <span className="hidden truncate text-[11px] text-[#93b0c8] sm:block">
+                  {[course.clientName, course.holes && `${course.holes} holes`].filter(Boolean).join(" · ") || "Course"}
+                </span>
+              </span>
               {(others.length > 0 || me?.isStaff) && <span className="text-[#93b0c8]">▾</span>}
             </summary>
             {(others.length > 0 || me?.isStaff) && (
@@ -48,23 +55,32 @@ export function AppShell({
                     {c.courseName}
                   </Link>
                 ))}
-                {me?.isStaff && (
-                  <Link href="/clients" className="menu-item text-[var(--accent)]">
-                    All clients and courses
-                  </Link>
-                )}
+                <Link href={me?.isStaff ? "/clients" : "/"} className="menu-item border-t border-[var(--hair)] text-[var(--accent)]">
+                  {me?.isStaff ? "All clients and courses" : "All my courses"}
+                </Link>
               </div>
             )}
           </Dropdown>
+        ) : (
+          // Outside a course: where you are across Spectre.
+          <span className="hidden truncate text-sm font-semibold sm:inline">
+            {me?.isStaff ? "All clients" : "My courses"}
+          </span>
         )}
 
         <label className="hidden h-[34px] max-w-[520px] flex-1 items-center gap-2 rounded-[9px] border border-white/20 bg-white/[.08] px-3 text-[#93b0c8] lg:flex">
           <Icon name="search" size={15} />
           <input
             disabled
-            aria-label="Ask Spectre or search"
-            placeholder="Ask Spectre, or search (coming soon)"
-            className="flex-1 bg-transparent text-sm text-[#eef6fc] outline-none placeholder:text-[#93b0c8] disabled:cursor-not-allowed"
+            aria-label="Search"
+            placeholder={
+              course
+                ? `Ask Spectre about ${course.name}, or search (coming soon)`
+                : me?.isStaff
+                  ? "Search clients, courses and people (coming soon)"
+                  : "Search your courses (coming soon)"
+            }
+            className="flex-1 truncate bg-transparent text-sm text-[#eef6fc] outline-none placeholder:text-[#93b0c8] disabled:cursor-not-allowed"
           />
         </label>
 
