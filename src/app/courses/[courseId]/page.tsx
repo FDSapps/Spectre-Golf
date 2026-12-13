@@ -7,6 +7,11 @@ import { chatConfigured } from "@/lib/stream";
 import { courseSections, type MemberFacts } from "@/lib/course-sections";
 import type { CoursePermission, CourseRole } from "@/lib/access";
 import { SectionCards } from "@/components/SectionCards";
+import { PeopleList } from "@/components/crew/PeopleList";
+import { AddPersonForm } from "@/components/AddPersonForm";
+import { loadCrew } from "@/lib/crew-data";
+import { findCountry } from "@/lib/countries";
+import { addPersonAction } from "./people/actions";
 import { PasskeyOffer } from "@/components/PasskeyOffer";
 import { InlineEditor } from "@/components/InlineEditor";
 import { TurfForm } from "@/components/TurfForm";
@@ -110,6 +115,43 @@ export default async function CoursePage({
       chatOn: chatConfigured(),
     },
   );
+
+  // People: tiles for the full crew and each crew group over a list of
+  // people; a row opens the person's record, the + adds someone.
+  const peopleCard = cards.find((c) => c.id === "people");
+  if (peopleCard) {
+    const userDb = await supabaseForUser();
+    const [crew, { data: canAdd }, { data: canSchedule }] = await Promise.all([
+      loadCrew(db, courseId),
+      userDb.rpc("has_course_permission", { c: courseId, p: "add_people" }),
+      userDb.rpc("has_course_permission", {
+        c: courseId,
+        p: "manage_schedule",
+      }),
+    ]);
+    const roles: CourseRole[] = staffView(me)
+      ? ["superintendent", "assistant", "owner_gm", "crew"]
+      : ["assistant", "owner_gm", "crew"];
+    peopleCard.tables = [];
+    peopleCard.extra = (
+      <PeopleList
+        key="people"
+        courseId={courseId}
+        people={crew.people}
+        groups={crew.groups}
+        canManage={!!canAdd || !!canSchedule}
+        addForm={
+          canAdd ? (
+            <AddPersonForm
+              action={addPersonAction.bind(null, courseId)}
+              roles={roles}
+              defaultCountry={findCountry(course.country)?.code}
+            />
+          ) : undefined
+        }
+      />
+    );
+  }
 
   // Course settings open right in the Course details panel.
   if (access.settings) {

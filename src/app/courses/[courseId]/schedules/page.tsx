@@ -35,6 +35,7 @@ import type { DayCrew, PlanJob } from "@/components/schedule/types";
 import { PlanActual } from "@/components/schedule/PlanActual";
 import { loadActuals, loadPlan } from "./data";
 import { ROLE_LABELS } from "@/lib/access";
+import { cleanTemplate, hoursOn } from "@/lib/crew";
 
 export const dynamic = "force-dynamic";
 
@@ -142,7 +143,7 @@ export default async function SchedulesPage({
     db
       .from("course_members")
       .select(
-        "person_id, role, work_days, hours_per_day, start_time, person:people!course_members_person_id_fkey(full_name)",
+        "person_id, role, week_template, person:people!course_members_person_id_fkey(full_name)",
       )
       .eq("course_id", courseId)
       .eq("status", "active"),
@@ -210,9 +211,7 @@ export default async function SchedulesPage({
         personId: m.person_id as string,
         name: person?.full_name ?? "Unnamed",
         role: ROLE_LABELS[m.role as keyof typeof ROLE_LABELS] ?? m.role,
-        workDays: (m.work_days as number[]) ?? [1, 2, 3, 4, 5],
-        hours: Number(m.hours_per_day ?? 8),
-        start: String(m.start_time ?? "06:00").slice(0, 5),
+        template: cleanTemplate(m.week_template),
         timeOff: (offRows ?? [])
           .filter((o) => o.person_id === m.person_id)
           .map((o) => ({
@@ -265,8 +264,8 @@ export default async function SchedulesPage({
     people: crew.map((c) => ({
       personId: c.personId,
       name: c.name,
-      hours: c.hours,
-      working: c.workDays.includes(weekdayOf(d)),
+      hours: hoursOn(c.template, weekdayOf(d)),
+      working: !!c.template[String(weekdayOf(d))],
       off: c.timeOff.some((o) => o.from <= d && o.to >= d),
     })),
   });
