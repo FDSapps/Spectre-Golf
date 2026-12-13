@@ -208,7 +208,8 @@ export async function syncCourseChat(
     const res = await stream().chat.queryChannels({
       filter_conditions: { type: CHANNEL_TYPE, course_id: courseId, kind: "dm", members: { $in: gone } },
       limit: 30,
-      state: false,
+      member_limit: 10,
+      state: true,
     });
     for (const c of res.channels) {
       if (!c.channel || channelCustom(c.channel).course_id !== courseId) continue;
