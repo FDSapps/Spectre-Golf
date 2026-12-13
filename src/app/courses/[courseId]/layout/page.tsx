@@ -6,6 +6,8 @@ import { LayoutMap, type MapLayer } from "@/components/LayoutMap";
 import type { CourseFeature } from "@/lib/course-features";
 
 export const dynamic = "force-dynamic";
+// Room for the OpenStreetMap pull to try a mirror if the main server is slow.
+export const maxDuration = 60;
 
 // Michael (Dec 13 2026): a map of the course with overlays for whatever data
 // we have. Each layer's detail cards come later.

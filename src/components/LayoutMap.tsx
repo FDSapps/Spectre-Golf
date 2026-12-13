@@ -553,7 +553,9 @@ export function LayoutMap({
                       disabled={busy}
                       onClick={() =>
                         run(async () => {
-                          const { count } = await importOsmAction(courseId);
+                          const r = await importOsmAction(courseId);
+                          if (r.error) throw new Error(r.error);
+                          const { count } = r as { count: number };
                           fitted.current = false;
                           return count
                             ? `${count} outlines pulled from OpenStreetMap.`
