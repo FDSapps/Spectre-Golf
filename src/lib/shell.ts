@@ -103,7 +103,7 @@ export function chatOnly(me: Me): boolean {
 }
 
 // The rail, in order. Inside a course: the course and its modules (in the
-// mockup's order), then its chat, people and settings, then the way back out.
+// mockup's order), then the way back out.
 export function buildNav(me: Me | null, access?: CourseAccess): NavItem[] {
   const items: NavItem[] = [];
   if (access) {
@@ -117,14 +117,11 @@ export function buildNav(me: Me | null, access?: CourseAccess): NavItem[] {
     if (access.modules)
       for (const m of MODULES)
         c({ href: `${base}/${m.slug}`, label: m.short, icon: m.icon });
-    if (access.chat)
+    // Crew Chat, People and Data sources open from the course page's cards
+    // (and chat from the top bar's Course | Chat pill). Crew, who have no
+    // course page, keep Crew Chat here.
+    if (access.chat && !access.overview)
       t({ href: `${base}/chat`, label: "Crew Chat", icon: "chat" });
-    if (access.modules)
-      t({ href: `${base}/data`, label: "Data sources", icon: "plug" });
-    if (access.people)
-      t({ href: `${base}/people`, label: "People", icon: "people" });
-    if (access.settings)
-      t({ href: `${base}/settings`, label: "Settings", icon: "settings" });
   }
   const g = (item: Omit<NavItem, "group">) =>
     items.push({ ...item, group: "global" });
