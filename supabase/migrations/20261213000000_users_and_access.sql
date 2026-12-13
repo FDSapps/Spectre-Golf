@@ -1,6 +1,8 @@
 -- Spectre users and access
 -- Hierarchy: Spectre staff > partners > organizations > courses > people.
 -- See docs/users-and-access.md for the rules this schema enforces.
+-- Sign-in is handled by Clerk (Supabase third-party auth): the Clerk user id
+-- arrives as the JWT 'sub' claim, read here with clerk_user_id().
 
 create extension if not exists citext;
 
@@ -56,12 +58,12 @@ create table courses (
 -- ---------------------------------------------------------------------------
 -- People
 -- A person exists as soon as they are added (invited), before they ever sign
--- in. auth_user_id is linked on first sign-in by matching phone or email.
+-- in. clerk_user_id is linked on first sign-in by matching phone or email.
 -- ---------------------------------------------------------------------------
 
 create table people (
   id                  uuid primary key default gen_random_uuid(),
-  auth_user_id        uuid unique references auth.users(id) on delete set null,
+  clerk_user_id       text unique,
   full_name           text not null,
   phone               text unique,          -- E.164, e.g. +66812345678
   email               citext unique,
@@ -131,16 +133,22 @@ $$;
 -- Access helpers (security definer so RLS policies can call them safely)
 -- ---------------------------------------------------------------------------
 
+create function clerk_user_id()
+returns text
+language sql stable as $$
+  select nullif(auth.jwt() ->> 'sub', '')
+$$;
+
 create function current_person_id()
 returns uuid
 language sql stable security definer set search_path = public as $$
-  select id from people where auth_user_id = auth.uid()
+  select id from people where clerk_user_id = clerk_user_id()
 $$;
 
 create function is_spectre_staff()
 returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce((select is_spectre_staff from people where auth_user_id = auth.uid()), false)
+  select coalesce((select is_spectre_staff from people where clerk_user_id = clerk_user_id()), false)
 $$;
 
 create function is_partner_admin_for_course(c uuid)
@@ -186,35 +194,45 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- ---------------------------------------------------------------------------
--- Link a new sign-in to the person record created when they were added.
+-- Link a Clerk sign-in to the person record created when they were added.
+-- Called by the server (service role) on first sign-in, with the verified
+-- phone and email from Clerk. Returns the person id, or null if nobody with
+-- that phone or email has been added to Spectre.
 -- ---------------------------------------------------------------------------
 
-create function link_auth_user_to_person()
-returns trigger
+create function link_clerk_user(p_clerk_user_id text, p_phone text, p_email text)
+returns uuid
 language plpgsql security definer set search_path = public as $$
+declare
+  pid uuid;
 begin
-  update people
-     set auth_user_id = new.id
-   where auth_user_id is null
-     and (
-       (new.phone is not null and new.phone <> '' and phone = '+' || ltrim(new.phone, '+'))
-       or (new.email is not null and email = new.email::citext)
-     );
+  select id into pid from people where clerk_user_id = p_clerk_user_id;
+  if pid is null then
+    select id into pid
+      from people
+     where clerk_user_id is null
+       and (
+         (coalesce(p_phone, '') <> '' and phone = '+' || ltrim(p_phone, '+'))
+         or (coalesce(p_email, '') <> '' and email = p_email::citext)
+       )
+     order by (coalesce(p_phone, '') <> '' and phone = '+' || ltrim(p_phone, '+')) desc
+     limit 1;
+    if pid is not null then
+      update people set clerk_user_id = p_clerk_user_id where id = pid;
+    end if;
+  end if;
 
-  update course_members m
-     set status = 'active'
-    from people p
-   where p.auth_user_id = new.id
-     and m.person_id = p.id
-     and m.status = 'invited';
+  if pid is not null then
+    update course_members set status = 'active'
+     where person_id = pid and status = 'invited';
+  end if;
 
-  return new;
+  return pid;
 end
 $$;
 
-create trigger on_auth_user_created
-  after insert on auth.users
-  for each row execute function link_auth_user_to_person();
+-- Server only: Supabase grants new functions to anon and authenticated by default.
+revoke execute on function link_clerk_user(text, text, text) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Row level security
@@ -285,7 +303,7 @@ create policy member_permissions_write on member_permissions
 create policy people_read on people
   for select using (
     is_spectre_staff()
-    or auth_user_id = auth.uid()
+    or clerk_user_id = clerk_user_id()
     or exists (
       select 1 from course_members mine
       join course_members theirs on theirs.course_id = mine.course_id
@@ -298,8 +316,8 @@ create policy people_insert on people
       where m.person_id = current_person_id()
         and has_course_permission(m.course_id, 'add_people'))));
 create policy people_update_self on people
-  for update using (auth_user_id = auth.uid())
-  with check (auth_user_id = auth.uid());
+  for update using (clerk_user_id = clerk_user_id())
+  with check (clerk_user_id = clerk_user_id());
 create policy people_staff_update on people
   for update using (is_spectre_staff()) with check (is_spectre_staff());
 
@@ -315,7 +333,7 @@ returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if new.is_spectre_staff is distinct from old.is_spectre_staff
-     and auth.uid() is not null
+     and clerk_user_id() is not null
      and not is_spectre_staff() then
     raise exception 'only Spectre staff can change Spectre staff status';
   end if;

@@ -9,7 +9,8 @@ Golf course intelligence platform. Built one piece at a time:
 ## Stack
 
 - Next.js (TypeScript) web app
-- Supabase: Postgres database, one-time-code sign-in, file storage
+- Clerk: one-time-code sign-in (phone and email)
+- Supabase: Postgres database, permissions, file storage
 - Stream for Crew Chat
 
 ## Local development

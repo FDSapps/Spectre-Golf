@@ -39,6 +39,8 @@ Any course permission can be granted to one person at one course on top of their
 
 ## Signing in
 
-- Everyone signs in with a one-time code sent to the phone number or email they were added with. No passwords.
-- On first sign-in, the account is linked to the person record by phone or email, and their memberships become active.
+- Sign-in runs on Clerk; data and permissions live in Supabase, which trusts Clerk's sign-in (Supabase third-party auth).
+- Everyone signs in with a one-time code sent to the phone number or email they were added with. No passwords. Text codes need Clerk Pro.
+- On first sign-in, the server calls `link_clerk_user` with the verified phone and email from Clerk. That links the Clerk account to the person record and activates their memberships. Someone who was never added gets no access.
+- The sign-in screen is Spectre's own full-screen design (with a language picker), built on Clerk underneath.
 - Google sign-in for spectre-golf.com staff can be switched on later.
