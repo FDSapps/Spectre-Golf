@@ -25,12 +25,15 @@ export default async function AdminPage() {
       <h2 className="mt-8 font-semibold">All courses</h2>
       <ul className="mt-2 divide-y divide-white/10">
         {(courses ?? []).map((c) => (
-          <li key={c.id}>
-            <Link href={`/courses/${c.id}/people`} className="flex min-h-12 items-center justify-between py-3">
+          <li key={c.id} className="flex items-center gap-3 py-2">
+            <Link href={`/courses/${c.id}/people`} className="flex min-h-12 flex-1 flex-col justify-center">
               <span>{c.name}</span>
               <span className="text-sm text-slate-400">
                 {[c.country, c.holes && `${c.holes} holes`].filter(Boolean).join(" · ")}
               </span>
+            </Link>
+            <Link href={`/courses/${c.id}/chat`} className="flex min-h-11 items-center rounded-lg border border-white/30 px-3 text-sm">
+              Crew Chat
             </Link>
           </li>
         ))}
