@@ -3,6 +3,7 @@
 import { ROLE_LABELS, type CourseRole } from "@/lib/access";
 import { isValidTimeZone, courseDate } from "@/lib/timezones";
 import { DATA_SOURCES } from "@/lib/course-sections";
+import { SOURCES } from "@/lib/data-sources";
 import type { SectionCard, Tone } from "@/components/SectionCards";
 
 export type Course = {
@@ -58,7 +59,12 @@ export function courseCard(
   client: Client | null,
   ms: Member[],
   actions?: SectionCard["actions"],
+  // Data sources set up at the course (any with files received so far).
+  sourceKeys: string[] = [],
 ): SectionCard {
+  const setUp = SOURCES.filter((s) => sourceKeys.includes(s.key)).map(
+    (s) => s.label,
+  );
   const names = (r: CourseRole) =>
     ms
       .filter((m) => m.role === r)
@@ -74,12 +80,8 @@ export function courseCard(
     subtitle: client?.name ?? "Independent",
     pill: courseStatus(c, ms),
     facts: [
-      { k: "Superintendent", v: names("superintendent") },
-      { k: "Holes", v: c.holes ? String(c.holes) : null },
-      {
-        k: "People",
-        v: ms.length ? `${ms.length} · ${active} signed in` : null,
-      },
+      { k: "People", v: String(ms.length) },
+      { k: "Integrations", v: String(setUp.length) },
     ],
     more: "Details ›",
     groups: [
@@ -109,7 +111,9 @@ export function courseCard(
       },
     ],
     chips: [
-      { title: "Data sources · none connected yet", items: DATA_SOURCES },
+      setUp.length
+        ? { title: `Integrations · ${setUp.length} set up`, items: setUp }
+        : { title: "Integrations · none set up yet", items: DATA_SOURCES },
     ],
     tables: [
       {
