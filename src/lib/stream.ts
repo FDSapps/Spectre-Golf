@@ -21,41 +21,62 @@ const CHANNEL_TYPE = "messaging";
 const CONFIG = { replies: false };
 
 export function chatConfigured(): boolean {
-  return !!(process.env.NEXT_PUBLIC_STREAM_API_KEY && process.env.STREAM_API_SECRET);
+  return !!(
+    process.env.NEXT_PUBLIC_STREAM_API_KEY && process.env.STREAM_API_SECRET
+  );
 }
 
 let client: StreamClient | null = null;
 function stream(): StreamClient {
   if (!client) {
-    client = new StreamClient(process.env.NEXT_PUBLIC_STREAM_API_KEY!, process.env.STREAM_API_SECRET!, {
-      timeout: 10_000,
-    });
+    client = new StreamClient(
+      process.env.NEXT_PUBLIC_STREAM_API_KEY!,
+      process.env.STREAM_API_SECRET!,
+      {
+        timeout: 10_000,
+      },
+    );
   }
   return client;
 }
 
 // A short-lived token that lets one person's phone connect to Stream as them.
 export function chatTokenFor(personId: string): string {
-  return stream().generateUserToken({ user_id: personId, validity_in_seconds: 60 * 60 });
+  return stream().generateUserToken({
+    user_id: personId,
+    validity_in_seconds: 60 * 60,
+  });
 }
 
 export async function loadRoster(courseId: string): Promise<RosterMember[]> {
   const admin = supabaseAdmin();
-  const [{ data: rows, error }, { data: grants, error: gErr }] = await Promise.all([
-    admin
-      .from("course_members")
-      .select("person_id, role, status, person:people!course_members_person_id_fkey(full_name, preferred_language)")
-      .eq("course_id", courseId),
-    admin.from("member_permissions").select("person_id, permission").eq("course_id", courseId),
-  ]);
+  const [{ data: rows, error }, { data: grants, error: gErr }] =
+    await Promise.all([
+      admin
+        .from("course_members")
+        .select(
+          "person_id, role, status, person:people!course_members_person_id_fkey(full_name, preferred_language)",
+        )
+        .eq("course_id", courseId),
+      admin
+        .from("member_permissions")
+        .select("person_id, permission")
+        .eq("course_id", courseId),
+    ]);
   if (error) throw error;
   if (gErr) throw gErr;
   const extra = new Map<string, CoursePermission[]>();
   for (const g of grants ?? []) {
-    extra.set(g.person_id, [...(extra.get(g.person_id) ?? []), g.permission as CoursePermission]);
+    extra.set(g.person_id, [
+      ...(extra.get(g.person_id) ?? []),
+      g.permission as CoursePermission,
+    ]);
   }
   return (rows ?? []).map((r) => {
-    const p = r.person as unknown as { full_name: string; preferred_language: string } | null;
+    const p = r.person as unknown as {
+      full_name: string;
+      preferred_language: string;
+    } | null;
     return {
       personId: r.person_id,
       fullName: p?.full_name ?? "Unknown",
@@ -87,7 +108,9 @@ async function upsertUsers(users: ChatUser[]) {
 let appReady = false;
 async function ensureApp() {
   if (appReady) return;
-  await stream().upsertUsers([{ id: SYSTEM_USER_ID, name: "Spectre", role: "admin" }]);
+  await stream().upsertUsers([
+    { id: SYSTEM_USER_ID, name: "Spectre", role: "admin" },
+  ]);
   // Translate every message into each reader's language.
   await stream().updateApp({ auto_translation_enabled: true });
   await lockDownChannels();
@@ -113,10 +136,16 @@ async function lockDownChannels() {
   const user = type.grants?.user ?? [];
   const next = user.filter((g) => !LOCKED_USER_GRANTS.includes(g));
   if (next.length === user.length) return;
-  await stream().chat.updateChannelType({ name: CHANNEL_TYPE, grants: { user: next } } as never);
+  await stream().chat.updateChannelType({
+    name: CHANNEL_TYPE,
+    grants: { user: next },
+  } as never);
 }
 
-async function channelMemberIds(type: string, id: string): Promise<Set<string>> {
+async function channelMemberIds(
+  type: string,
+  id: string,
+): Promise<Set<string>> {
   const ids = new Set<string>();
   for (let offset = 0; ; offset += 100) {
     const res = await stream().chat.queryMembers({
@@ -133,7 +162,9 @@ async function channelMemberIds(type: string, id: string): Promise<Set<string>> 
 async function setMembers(id: string, want: Set<string>, keep: Set<string>) {
   const have = await channelMemberIds(CHANNEL_TYPE, id);
   const add = [...want].filter((u) => !have.has(u));
-  const remove = [...have].filter((u) => !want.has(u) && !keep.has(u) && u !== SYSTEM_USER_ID);
+  const remove = [...have].filter(
+    (u) => !want.has(u) && !keep.has(u) && u !== SYSTEM_USER_ID,
+  );
   if (add.length === 0 && remove.length === 0) return;
   await stream()
     .chat.channel(CHANNEL_TYPE, id)
@@ -145,9 +176,15 @@ async function setMembers(id: string, want: Set<string>, keep: Set<string>) {
 
 export type TeamChannel = { id: string; name: string; memberIds: string[] };
 
-export async function listTeamChannels(courseId: string): Promise<TeamChannel[]> {
+export async function listTeamChannels(
+  courseId: string,
+): Promise<TeamChannel[]> {
   const res = await stream().chat.queryChannels({
-    filter_conditions: { type: CHANNEL_TYPE, course_id: courseId, kind: "team" },
+    filter_conditions: {
+      type: CHANNEL_TYPE,
+      course_id: courseId,
+      kind: "team",
+    },
     sort: [{ field: "created_at", direction: 1 }],
     limit: 30,
     member_limit: 100,
@@ -161,7 +198,9 @@ export async function listTeamChannels(courseId: string): Promise<TeamChannel[]>
       {
         id: c.channel.id,
         name: String(custom.name ?? "Team"),
-        memberIds: (c.members ?? []).flatMap((m) => (m.user_id && m.user_id !== SYSTEM_USER_ID ? [m.user_id] : [])),
+        memberIds: (c.members ?? []).flatMap((m) =>
+          m.user_id && m.user_id !== SYSTEM_USER_ID ? [m.user_id] : [],
+        ),
       },
     ];
   });
@@ -194,7 +233,10 @@ export async function syncCourseChat(
   await upsertUsers([...chatters, ...staff]);
 
   const admin = supabaseAdmin();
-  const { data: staffRows } = await admin.from("people").select("id").eq("is_spectre_staff", true);
+  const { data: staffRows } = await admin
+    .from("people")
+    .select("id")
+    .eq("is_spectre_staff", true);
   const keep = new Set((staffRows ?? []).map((r) => r.id as string));
 
   // "All crew": everyone in chat at the course.
@@ -206,7 +248,11 @@ export async function syncCourseChat(
         created_by_id: SYSTEM_USER_ID,
         auto_translation_enabled: true,
         config_overrides: CONFIG,
-        custom: { name: "All crew", course_id: courseId, kind: "all" satisfies ChannelKind },
+        custom: {
+          name: "All crew",
+          course_id: courseId,
+          kind: "all" satisfies ChannelKind,
+        },
         members: [{ user_id: SYSTEM_USER_ID }],
       },
     });
@@ -219,25 +265,40 @@ export async function syncCourseChat(
   const allowed = new Set(chatters.map((m) => m.personId));
   const overseers = chatters.filter(seesAllTeams).map((m) => m.personId);
   for (const team of await listTeamChannels(courseId)) {
-    const want = new Set(team.memberIds.filter((id) => allowed.has(id) || keep.has(id)));
+    const want = new Set(
+      team.memberIds.filter((id) => allowed.has(id) || keep.has(id)),
+    );
     for (const id of overseers) want.add(id);
     for (const s of staff) want.add(s.personId);
     await setMembers(team.id, want, keep);
   }
 
   // Deactivated people also leave their private conversations at this course.
-  const gone = roster.filter((m) => m.status === "deactivated").map((m) => m.personId);
+  const gone = roster
+    .filter((m) => m.status === "deactivated")
+    .map((m) => m.personId);
   if (gone.length) {
     const res = await stream().chat.queryChannels({
-      filter_conditions: { type: CHANNEL_TYPE, course_id: courseId, kind: "dm", members: { $in: gone } },
+      filter_conditions: {
+        type: CHANNEL_TYPE,
+        course_id: courseId,
+        kind: "dm",
+        members: { $in: gone },
+      },
       limit: 30,
       member_limit: 10,
       state: true,
     });
     for (const c of res.channels) {
-      if (!c.channel || channelCustom(c.channel).course_id !== courseId) continue;
-      const leave = gone.filter((id) => (c.members ?? []).some((m) => m.user_id === id));
-      if (leave.length) await stream().chat.channel(CHANNEL_TYPE, c.channel.id).update({ remove_members: leave });
+      if (!c.channel || channelCustom(c.channel).course_id !== courseId)
+        continue;
+      const leave = gone.filter((id) =>
+        (c.members ?? []).some((m) => m.user_id === id),
+      );
+      if (leave.length)
+        await stream()
+          .chat.channel(CHANNEL_TYPE, c.channel.id)
+          .update({ remove_members: leave });
     }
   }
 
@@ -256,11 +317,20 @@ export async function syncCourseChatQuietly(courseId: string) {
   }
 }
 
-export async function createTeamChannel(courseId: string, name: string, creatorId: string, memberIds: string[]) {
+export async function createTeamChannel(
+  courseId: string,
+  name: string,
+  creatorId: string,
+  memberIds: string[],
+) {
   const roster = await loadRoster(courseId);
   const chatters = new Set(roster.filter(inChat).map((m) => m.personId));
   const overseers = roster.filter(seesAllTeams).map((m) => m.personId);
-  const members = new Set([creatorId, ...overseers, ...memberIds.filter((id) => chatters.has(id))]);
+  const members = new Set([
+    creatorId,
+    ...overseers,
+    ...memberIds.filter((id) => chatters.has(id)),
+  ]);
   const id = `team-${crypto.randomUUID()}`;
   await stream()
     .chat.channel(CHANNEL_TYPE, id)
@@ -269,15 +339,26 @@ export async function createTeamChannel(courseId: string, name: string, creatorI
         created_by_id: creatorId,
         auto_translation_enabled: true,
         config_overrides: CONFIG,
-        custom: { name, course_id: courseId, kind: "team" satisfies ChannelKind },
+        custom: {
+          name,
+          course_id: courseId,
+          kind: "team" satisfies ChannelKind,
+        },
         members: [...members].map((user_id) => ({ user_id })),
       },
     });
   return id;
 }
 
-export async function updateTeamChannel(courseId: string, channelId: string, name: string, memberIds: string[]) {
-  const team = (await listTeamChannels(courseId)).find((t) => t.id === channelId);
+export async function updateTeamChannel(
+  courseId: string,
+  channelId: string,
+  name: string,
+  memberIds: string[],
+) {
+  const team = (await listTeamChannels(courseId)).find(
+    (t) => t.id === channelId,
+  );
   if (!team) throw new Error("Channel not found at this course");
   const roster = await loadRoster(courseId);
   const chatters = new Set(roster.filter(inChat).map((m) => m.personId));
@@ -292,15 +373,28 @@ export async function updateTeamChannel(courseId: string, channelId: string, nam
 }
 
 export async function deleteTeamChannel(courseId: string, channelId: string) {
-  const team = (await listTeamChannels(courseId)).find((t) => t.id === channelId);
+  const team = (await listTeamChannels(courseId)).find(
+    (t) => t.id === channelId,
+  );
   if (!team) throw new Error("Channel not found at this course");
-  await stream().chat.channel(CHANNEL_TYPE, channelId).delete({ hard_delete: false });
+  await stream()
+    .chat.channel(CHANNEL_TYPE, channelId)
+    .delete({ hard_delete: false });
 }
 
 // One private conversation per pair of people per course.
-export async function openDirectChannel(courseId: string, a: string, b: string) {
+export async function openDirectChannel(
+  courseId: string,
+  a: string,
+  b: string,
+) {
   const [x, y] = [a, b].sort();
-  const id = "dm-" + createHash("sha256").update(`${courseId}|${x}|${y}`).digest("hex").slice(0, 40);
+  const id =
+    "dm-" +
+    createHash("sha256")
+      .update(`${courseId}|${x}|${y}`)
+      .digest("hex")
+      .slice(0, 40);
   await stream()
     .chat.channel(CHANNEL_TYPE, id)
     .getOrCreate({
@@ -309,7 +403,11 @@ export async function openDirectChannel(courseId: string, a: string, b: string) 
         auto_translation_enabled: true,
         config_overrides: CONFIG,
         // `pair` keeps both names showing after one of them leaves the course.
-        custom: { course_id: courseId, kind: "dm" satisfies ChannelKind, pair: [x, y] },
+        custom: {
+          course_id: courseId,
+          kind: "dm" satisfies ChannelKind,
+          pair: [x, y],
+        },
         members: [{ user_id: x }, { user_id: y }],
       },
     });
@@ -340,9 +438,15 @@ export async function translateForReader(
     state: true,
   });
   const found = res.channels[0];
-  if (!found?.channel || channelCustom(found.channel).course_id !== courseId) return;
+  if (!found?.channel || channelCustom(found.channel).course_id !== courseId)
+    return;
   const member = await stream().chat.queryMembers({
-    payload: { type: CHANNEL_TYPE, id: channelId, filter_conditions: { id: readerId }, limit: 1 },
+    payload: {
+      type: CHANNEL_TYPE,
+      id: channelId,
+      filter_conditions: { id: readerId },
+      limit: 1,
+    },
   });
   if (!member.members.some((m) => m.user_id === readerId)) return;
 
@@ -351,7 +455,13 @@ export async function translateForReader(
     : (found.messages ?? []);
   const missing = messages.filter((m) => {
     const i18n = (m.i18n ?? {}) as Record<string, string>;
-    return m.text && m.type !== "deleted" && i18n.language && i18n.language !== lang && !i18n[`${lang}_text`];
+    return (
+      m.text &&
+      m.type !== "deleted" &&
+      i18n.language &&
+      i18n.language !== lang &&
+      !i18n[`${lang}_text`]
+    );
   });
   for (let i = 0; i < missing.length; i += 5) {
     await Promise.all(
@@ -362,4 +472,30 @@ export async function translateForReader(
       ),
     );
   }
+}
+
+// Unread messages for one person across their chats at one course (for the
+// top-bar Course | Chat pill).
+export async function unreadAtCourse(
+  courseId: string,
+  personId: string,
+): Promise<number> {
+  const res = await stream().chat.queryChannels({
+    filter_conditions: {
+      type: CHANNEL_TYPE,
+      course_id: courseId,
+      members: { $in: [personId] },
+    },
+    user_id: personId,
+    limit: 30,
+    member_limit: 0,
+    message_limit: 0,
+    state: true,
+  });
+  let total = 0;
+  for (const c of res.channels) {
+    if (!c.channel || channelCustom(c.channel).course_id !== courseId) continue;
+    total += c.read?.find((r) => r.user?.id === personId)?.unread_messages ?? 0;
+  }
+  return total;
 }

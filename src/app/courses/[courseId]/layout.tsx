@@ -26,6 +26,7 @@ export default async function CourseLayout({
       chatSwitch={
         access.overview && access.chat
           ? {
+              courseId,
               courseHref: `/courses/${courseId}`,
               chatHref: `/courses/${courseId}/chat`,
             }
