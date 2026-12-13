@@ -1,7 +1,8 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-// Everything except the sign-in screen requires a signed-in user.
-const isPublic = createRouteMatcher(["/sign-in(.*)"]);
+// Everything except the sign-in screen (and Stream's signed webhook) requires
+// a signed-in user.
+const isPublic = createRouteMatcher(["/sign-in(.*)", "/api/stream/webhook"]);
 
 // signInUrl sends signed-out visitors to Spectre's own sign-in screen rather
 // than Clerk's hosted page.

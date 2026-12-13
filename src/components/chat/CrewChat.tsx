@@ -13,6 +13,8 @@ import {
   WithComponents,
 } from "stream-chat-react";
 import { AttachLabels, CrewAttachmentSelector } from "./CrewAttachmentSelector";
+import { CallLayer, joinAudio, PhoneIcon, useVideoClient } from "./CallLayer";
+import { PushToggle } from "./PushToggle";
 import "stream-chat-react/css/index.css";
 import "./crew-chat.css";
 import { chatText, type ChatText } from "@/lib/chat-i18n";
@@ -24,6 +26,7 @@ import {
   deleteTeamChannelAction,
   translateForMeAction,
   openDirectChannelAction,
+  startCallAction,
   updateTeamChannelAction,
 } from "@/app/courses/[courseId]/chat/actions";
 
@@ -82,6 +85,21 @@ export function CrewChat({
     tokenOrProvider: tokenProvider,
     userData,
   });
+  const video = useVideoClient(apiKey, userData, tokenProvider);
+  const [calling, setCalling] = useState(false);
+  const startCall = async (channelId: string) => {
+    if (!video || calling) return;
+    setCalling(true);
+    try {
+      const id = await startCallAction(courseId, channelId);
+      await joinAudio(video.call("audio_call", id));
+    } catch (e) {
+      console.error(e);
+      setError(t.callFailed);
+    } finally {
+      setCalling(false);
+    }
+  };
   const i18n = useMemo(
     () => new Streami18n({ language: me.language === "es" ? "es" : "en" }),
     [me.language],
@@ -265,6 +283,18 @@ export function CrewChat({
     load();
   }, [load]);
 
+  // Opening a notification lands on ?c=<chat>: open that chat once loaded.
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (deepLinked.current || !rows) return;
+    const want = new URLSearchParams(window.location.search).get("c");
+    if (!want) return;
+    deepLinked.current = true;
+    const row = rows.find((r) => r.id === want);
+    history.replaceState(history.state, "", window.location.pathname);
+    if (row) open(row);
+  }, [rows, open]);
+
   // The phone's back gesture leaves a conversation instead of the page.
   useEffect(() => {
     const onPop = () => close();
@@ -356,7 +386,9 @@ export function CrewChat({
           </Link>
         )}
         <h1 className="text-[22px] font-bold">{t.title}</h1>
-        {!courseHref && <div className="text-sm text-[var(--ink-3)]">{courseName}</div>}
+        {!courseHref && (
+          <div className="text-sm text-[var(--ink-3)]">{courseName}</div>
+        )}
       </header>
       {error && (
         <p className="mx-4 mt-3 rounded-lg bg-[var(--bad-wash)] px-3 py-2 text-sm text-[var(--bad)]">
@@ -370,23 +402,26 @@ export function CrewChat({
         activeId={activeRow?.id ?? null}
         onOpen={(r) => open(r)}
       />
-      <div className="sticky bottom-0 mt-auto flex gap-2 border-t border-[var(--hair)] bg-[var(--ground)] px-4 py-3">
-        {canManage && (
+      <div className="sticky bottom-0 mt-auto flex flex-col gap-3 border-t border-[var(--hair)] bg-[var(--ground)] px-4 py-3">
+        <PushToggle courseId={courseId} t={t} />
+        <div className="flex gap-2">
+          {canManage && (
+            <button
+              onClick={() => setSheet("newChannel")}
+              disabled={!client}
+              className="btn flex-1"
+            >
+              + {t.newChannel}
+            </button>
+          )}
           <button
-            onClick={() => setSheet("newChannel")}
+            onClick={() => setSheet("newMessage")}
             disabled={!client}
-            className="btn flex-1"
+            className="btn-pri flex-1"
           >
-            + {t.newChannel}
+            {t.newMessage}
           </button>
-        )}
-        <button
-          onClick={() => setSheet("newMessage")}
-          disabled={!client}
-          className="btn-pri flex-1"
-        >
-          {t.newMessage}
-        </button>
+        </div>
       </div>
     </section>
   );
@@ -420,6 +455,17 @@ export function CrewChat({
                           : courseName}
                     </div>
                   </div>
+                  {video && activeRow.kind !== "all" && (
+                    <button
+                      onClick={() => startCall(activeRow.id)}
+                      disabled={calling}
+                      aria-label={t.call}
+                      title={t.call}
+                      className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--accent)] hover:bg-[var(--soft)] disabled:opacity-50"
+                    >
+                      <PhoneIcon size={20} />
+                    </button>
+                  )}
                   {canManage && activeRow.kind === "team" && (
                     <button
                       onClick={() => setSheet("edit")}
@@ -460,6 +506,7 @@ export function CrewChat({
         {thread}
       </section>
       {sheets}
+      {video && <CallLayer client={video} t={t} />}
     </div>
   );
 
