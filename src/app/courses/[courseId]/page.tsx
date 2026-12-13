@@ -8,6 +8,9 @@ import { courseSections, type MemberFacts } from "@/lib/course-sections";
 import type { CoursePermission, CourseRole } from "@/lib/access";
 import { SectionCards } from "@/components/SectionCards";
 import { PasskeyOffer } from "@/components/PasskeyOffer";
+import { InlineEditor } from "@/components/InlineEditor";
+import { CourseForm } from "@/components/CourseForm";
+import { updateCourseAction } from "@/app/clients/actions";
 
 export const dynamic = "force-dynamic";
 
@@ -29,10 +32,10 @@ export default async function CoursePage({
   searchParams,
 }: {
   params: Promise<{ courseId: string }>;
-  searchParams: Promise<{ section?: string }>;
+  searchParams: Promise<{ section?: string; edit?: string }>;
 }) {
   const { courseId } = await params;
-  const { section } = await searchParams;
+  const { section, edit } = await searchParams;
   const me = await getMe();
   if (!me) notFound();
   const access = await getCourseAccess(me, courseId);
@@ -45,7 +48,9 @@ export default async function CoursePage({
     await Promise.all([
       db
         .from("courses")
-        .select("id, name, country, holes, timezone, created_at")
+        .select(
+          "id, name, country, holes, timezone, created_at, organization_id",
+        )
         .eq("id", courseId)
         .single(),
       db
@@ -94,6 +99,35 @@ export default async function CoursePage({
       chatOn: chatConfigured(),
     },
   );
+
+  // Course settings open right in the Course details panel.
+  if (access.settings) {
+    const { data: clients } = staffView(me)
+      ? await supabaseAdmin()
+          .from("organizations")
+          .select("id, name")
+          .order("name")
+      : { data: null };
+    const details = cards.find((c) => c.id === "details");
+    if (details)
+      details.extra = (
+        <InlineEditor key="edit" label="Edit settings" startOpen={edit === "1"}>
+          <CourseForm
+            action={updateCourseAction.bind(null, courseId)}
+            clients={staffView(me) ? (clients ?? []) : undefined}
+            initial={{
+              name: course.name,
+              clientId: course.organization_id,
+              country: course.country,
+              holes: course.holes,
+              timezone: course.timezone,
+            }}
+            submitLabel="Save"
+            pendingLabel="Saving…"
+          />
+        </InlineEditor>
+      );
+  }
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
