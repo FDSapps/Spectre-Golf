@@ -254,3 +254,46 @@ body {
   color: var(--ink-3);
 }
 .tbl td { padding: 7px 8px; border-bottom: 1px solid var(--hair); }
+
+.sec-card-add {
+  border-style: dashed;
+  border-color: var(--hair-2);
+  background: transparent;
+  justify-content: center;
+}
+
+/* Skill tags and other small labels */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--accent-line);
+  background: var(--accent-wash);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
+
+/* Two-way view switch (e.g. Courses / Clients) */
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--hair-2);
+  border-radius: 10px;
+  padding: 3px;
+  background: var(--panel);
+  gap: 2px;
+}
+.seg a {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.seg a[aria-current="page"] {
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}

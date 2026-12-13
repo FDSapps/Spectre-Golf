@@ -11,6 +11,7 @@ import {
   normalizePhone,
   syncClerkContact,
 } from "@/lib/manage-people";
+import { readProfile, saveProfile } from "@/lib/staff";
 
 export type StaffFormState = { error?: string; ok?: string };
 
@@ -41,6 +42,7 @@ export async function addStaffAction(_prev: StaffFormState, form: FormData): Pro
   try {
     const { db, me } = await requireStaff();
     const p = readPerson(form);
+    const profile = readProfile(form);
     const admin = supabaseAdmin();
     const filters = [p.phone && `phone.eq.${p.phone}`, p.email && `email.eq.${p.email}`].filter(Boolean).join(",");
     const { data: existing, error: findErr } = await admin.from("people").select("id, clerk_user_id").or(filters).limit(2);
@@ -72,8 +74,15 @@ export async function addStaffAction(_prev: StaffFormState, form: FormData): Pro
       if (error) throw error;
     }
     await (await clerkClient()).users.unlockUser(clerkUserId);
+    const added = existing?.length ? `${p.fullName} was already in Spectre and is now staff.` : `Added ${p.fullName}.`;
+    try {
+      await saveProfile(personId, me, profile);
+    } catch (e) {
+      revalidatePath("/admin");
+      return { ok: added, error: `Their details weren't saved: ${e instanceof ManageError ? e.message : "something went wrong."}` };
+    }
     revalidatePath("/admin");
-    return { ok: existing?.length ? `${p.fullName} was already in Spectre and is now staff.` : `Added ${p.fullName}.` };
+    return { ok: added };
   } catch (e) {
     return failure(e);
   }
@@ -81,8 +90,9 @@ export async function addStaffAction(_prev: StaffFormState, form: FormData): Pro
 
 export async function updateStaffAction(personId: string, _prev: StaffFormState, form: FormData): Promise<StaffFormState> {
   try {
-    const { db } = await requireStaff();
+    const { db, me } = await requireStaff();
     const p = readPerson(form);
+    const profile = readProfile(form);
     const { data: before, error: readErr } = await db
       .from("people")
       .select("phone, email, clerk_user_id")
@@ -97,6 +107,7 @@ export async function updateStaffAction(personId: string, _prev: StaffFormState,
     if (before.clerk_user_id) {
       await syncClerkContact(before.clerk_user_id, before, { phone: p.phone, email: p.email });
     }
+    await saveProfile(personId, me, profile);
     revalidatePath("/admin");
     return { ok: "Saved." };
   } catch (e) {
