@@ -22,6 +22,10 @@ export type CourseFacts = {
   createdAt: string;
   openMonths: number[] | null;
   turf: TurfRow[];
+  address: string | null;
+  access: "public" | "private";
+  latitude: number | null;
+  longitude: number | null;
 };
 export type MemberFacts = {
   personId: string;
@@ -129,11 +133,7 @@ export function courseSections(
       pill: tzOk
         ? { label: "Set up", tone: "ok" }
         : { label: "Check time zone", tone: "warn" },
-      facts: [
-        { k: "Country", v: course.country },
-        { k: "Holes", v: course.holes ? String(course.holes) : null },
-        { k: "Season", v: seasonLabel(course.openMonths) },
-      ],
+      facts: [],
       more: "Details ›",
       groups: [
         {
@@ -141,11 +141,28 @@ export function courseSections(
           fields: [
             { k: "Name", v: course.name },
             { k: "Client", v: course.clientName },
-            { k: "Country", v: course.country },
             { k: "Holes", v: course.holes ? String(course.holes) : null },
+            {
+              k: "Public or private",
+              v: course.access === "private" ? "Private" : "Public",
+            },
             { k: "Time zone", v: course.timezone },
             { k: "Golf season", v: seasonLabel(course.openMonths) },
             { k: "In Spectre since", v: date(course.createdAt) },
+          ],
+        },
+        {
+          title: "Location",
+          fields: [
+            { k: "Address", v: course.address },
+            { k: "Country", v: course.country },
+            {
+              k: "Coordinates",
+              v:
+                course.latitude != null && course.longitude != null
+                  ? `${course.latitude}, ${course.longitude}`
+                  : null,
+            },
           ],
         },
       ],
