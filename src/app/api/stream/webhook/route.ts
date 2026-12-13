@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { messagePushTargets, verifyStreamWebhook } from "@/lib/stream";
 import { sendPush } from "@/lib/push";
 
-// Stream calls this for every new Crew Chat message (signed with the Stream
-// secret). People who aren't in the app right now get a notification.
+// Stream calls this for every new Crew Chat message and every ringing call
+// (signed with the Stream secret). People who aren't in the app right now
+// get a notification.
 export async function POST(req: Request) {
   const body = await req.text();
   if (!verifyStreamWebhook(body, req.headers.get("x-signature") ?? ""))
@@ -11,6 +12,11 @@ export async function POST(req: Request) {
 
   const event = JSON.parse(body) as {
     type?: string;
+    call?: {
+      custom?: { course_id?: string; channel_id?: string };
+      created_by?: { id?: string; name?: string };
+    };
+    members?: { user_id?: string }[];
     channel_id?: string;
     message?: {
       id?: string;
@@ -22,6 +28,26 @@ export async function POST(req: Request) {
       i18n?: Record<string, string>;
     };
   };
+  // A call ringing: tell the people being rung, so they can open Spectre.
+  if (event.type === "call.ring") {
+    const c = event.call;
+    const caller = c?.created_by;
+    const courseId = c?.custom?.course_id;
+    const channelId = c?.custom?.channel_id;
+    if (!caller?.id || !courseId || !channelId)
+      return NextResponse.json({ ok: true });
+    const ids = (event.members ?? []).flatMap((m) =>
+      m.user_id && m.user_id !== caller.id ? [m.user_id] : [],
+    );
+    await sendPush(ids, {
+      title: `📞 ${caller.name ?? "Someone"}`,
+      body: "Calling you in Crew Chat",
+      url: `/courses/${courseId}/chat?c=${encodeURIComponent(channelId)}`,
+      tag: `call-${channelId}`,
+    });
+    return NextResponse.json({ ok: true });
+  }
+
   const msg = event.message;
   if (
     event.type !== "message.new" ||
