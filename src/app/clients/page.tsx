@@ -113,7 +113,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
 
   return (
     <AppShell me={me} nav={buildNav(me)}>
-      <div className="mx-auto max-w-6xl px-4 py-6 md:px-6">
+      <div className="px-4 py-6 md:px-6">
         <div className="mb-4 flex flex-wrap items-baseline gap-x-3">
           <h1 className="text-[22px] font-bold">Clients and courses</h1>
           <span className="mono text-sm text-[var(--ink-3)]">
