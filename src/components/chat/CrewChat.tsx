@@ -168,7 +168,13 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people }
 
   return (
     <Chat client={client as unknown as StreamChat} i18nInstance={i18n} theme="str-chat__theme-dark">
-      {active && activeRow ? (
+      {activeRow && !active ? (
+        // Opening a conversation: show progress instead of the list.
+        <div className="flex h-dvh flex-col items-center justify-center gap-4 text-slate-300">
+          <div className="font-semibold text-white">{activeRow.name}</div>
+          <div>{t.connecting}</div>
+        </div>
+      ) : active && activeRow ? (
         <div className="crew-chat flex h-dvh flex-col">
           <Channel channel={active}>
             <div className="flex h-full min-h-0 flex-col">
