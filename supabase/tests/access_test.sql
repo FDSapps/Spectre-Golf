@@ -112,6 +112,29 @@ insert into course_members (course_id, person_id, role, added_by) values
 do $$ begin
   assert (select count(*) from courses) = 2, 'staff should see every course';
 end $$;
+-- Staff create a course and its first superintendent, as the admin page does
+insert into courses (id, name, created_by) values
+  ('20000000-0000-0000-0000-000000000003', 'New Course', '10000000-0000-0000-0000-000000000001');
+insert into people (id, full_name, email) values ('10000000-0000-0000-0000-000000000006', 'New Super', 'super@newcourse.com');
+insert into course_members (course_id, person_id, role, added_by) values
+  ('20000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000006', 'superintendent', '10000000-0000-0000-0000-000000000001');
+
+-- Superintendent deactivates crew; assistant (with add_people) cannot deactivate the superintendent
+select pg_temp.as_user('user_super');
+update course_members set status = 'deactivated', deactivated_at = now()
+ where course_id = '20000000-0000-0000-0000-000000000001' and person_id = '10000000-0000-0000-0000-000000000004';
+select pg_temp.as_user('user_asst');
+do $$ begin
+  update course_members set status = 'deactivated'
+   where course_id = '20000000-0000-0000-0000-000000000001' and person_id = '10000000-0000-0000-0000-000000000002';
+  assert (select status from course_members where person_id = '10000000-0000-0000-0000-000000000002'
+          and course_id = '20000000-0000-0000-0000-000000000001') <> 'deactivated', 'assistant deactivated the superintendent';
+end $$;
+-- Deactivated crew lose access
+select pg_temp.as_user('user_crew');
+do $$ begin
+  assert (select count(*) from courses) = 0, 'deactivated crew still sees the course';
+end $$;
 
 reset role;
 select 'ALL ACCESS TESTS PASSED' as result;

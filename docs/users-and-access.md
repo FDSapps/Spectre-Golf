@@ -53,4 +53,9 @@ Any course permission can be granted to one person at one course on top of their
 3. In Clerk, create yourself as a user with the same email or phone.
 4. Put the Clerk and Supabase keys from `.env.example` in the environment, then sign in at `/sign-in`.
 
-Next step: adding people from inside Spectre, which creates both the Supabase person and the Clerk user so they can sign in straight away.
+## Adding people in the app
+
+- **Spectre staff** use `/admin` to create a course together with its first superintendent, and can open any course's people page.
+- **Anyone with Add people** uses the course's people page to add assistants, owners/GMs and crew, deactivate or reactivate them, and grant extra permissions.
+- Adding someone creates their Clerk account straight away (phone or email marked verified), so they can sign in immediately. If they are already in Spectre at another course, they are added to this course instead of being duplicated.
+- Deactivating someone at their last active course also locks their Clerk account; reactivating unlocks it.

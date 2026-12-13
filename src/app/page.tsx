@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { SignOutButton } from "@clerk/nextjs";
 import { getMe } from "@/lib/people";
 import { ROLE_LABELS } from "@/lib/access";
@@ -14,13 +15,19 @@ export default async function Home() {
           <h1 className="mt-8 font-[family-name:var(--font-inter-tight)] text-3xl font-semibold">
             Welcome, {me.fullName.split(" ")[0]}
           </h1>
-          {me.isStaff && <p className="mt-1 text-sky-200">Spectre staff</p>}
+          {me.isStaff && (
+            <Link href="/admin" className="mt-2 inline-block text-sky-200 underline">
+              Spectre staff: courses
+            </Link>
+          )}
           <PasskeyOffer />
           <ul className="mt-6 space-y-3">
             {me.courses.map((c) => (
-              <li key={c.courseId} className="rounded-xl bg-[var(--navy-deep)] px-4 py-3">
-                <div className="font-semibold">{c.courseName}</div>
-                <div className="text-sm text-slate-300">{ROLE_LABELS[c.role]}</div>
+              <li key={c.courseId}>
+                <Link href={`/courses/${c.courseId}/people`} className="block rounded-xl bg-[var(--navy-deep)] px-4 py-3">
+                  <div className="font-semibold">{c.courseName}</div>
+                  <div className="text-sm text-slate-300">{ROLE_LABELS[c.role]} · People</div>
+                </Link>
               </li>
             ))}
             {me.courses.length === 0 && !me.isStaff && (
