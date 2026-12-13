@@ -2,7 +2,14 @@ import { notFound, redirect } from "next/navigation";
 import { getMe } from "@/lib/people";
 import { getCourseAccess } from "@/lib/shell";
 import { findModule } from "@/lib/modules";
-import { SectionCards, type Attention, type SectionCard } from "@/components/SectionCards";
+import {
+  SectionCards,
+  type Attention,
+  type SectionCard,
+} from "@/components/SectionCards";
+import { WeatherHistory } from "@/components/WeatherHistory";
+import { supabaseAdmin } from "@/lib/supabase";
+import { unitsFor, weatherHistory } from "@/lib/weather";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +31,14 @@ export default async function ModulePage({
   if (!me) notFound();
   const access = await getCourseAccess(me, courseId);
   if (!access) notFound();
-  if (!access.modules) redirect(access.overview ? `/courses/${courseId}` : access.chat ? `/courses/${courseId}/chat` : "/");
+  if (!access.modules)
+    redirect(
+      access.overview
+        ? `/courses/${courseId}`
+        : access.chat
+          ? `/courses/${courseId}/chat`
+          : "/",
+    );
 
   const cards: SectionCard[] = mod.cards.map((c, i) => ({
     id: String(i + 1),
@@ -38,8 +52,16 @@ export default async function ModulePage({
       { title: "Comes from", items: mod.sources },
     ],
     note: `This card fills in by itself once ${mod.sources.length === 1 ? "that source is" : "those sources are"} connected.`,
-    actions: [{ label: "See data sources", href: `/courses/${courseId}?section=data` }],
+    actions: [
+      { label: "See data sources", href: `/courses/${courseId}?section=data` },
+    ],
   }));
+
+  // Weather: a full daily history card, above Rain and ET balance.
+  if (mod.key === "weather") {
+    const at = cards.findIndex((c) => c.title === "Rain and ET balance");
+    cards.splice(at < 0 ? cards.length : at, 0, await historyCard(courseId));
+  }
 
   const attention: Attention[] = [
     {
@@ -59,4 +81,53 @@ export default async function ModulePage({
       <SectionCards attention={attention} cards={cards} initial={section} />
     </div>
   );
+}
+
+async function historyCard(courseId: string): Promise<SectionCard> {
+  const { data: c } = await supabaseAdmin()
+    .from("courses")
+    .select("latitude, longitude, timezone, country")
+    .eq("id", courseId)
+    .maybeSingle();
+  const base: SectionCard = {
+    id: "history",
+    title: "Weather history",
+    pill: { label: "Last 12 months", tone: "ok" },
+    facts: [],
+    more: "By week ›",
+    groups: [],
+  };
+  if (c?.latitude == null || c?.longitude == null)
+    return {
+      ...base,
+      pill: { label: "Needs map location", tone: "wait" },
+      note: "Add the course's coordinates in Course details to see its weather history.",
+      actions: [
+        {
+          label: "Course details",
+          href: `/courses/${courseId}?section=details&edit=1`,
+        },
+      ],
+    };
+  const units = unitsFor(c.country);
+  try {
+    const weeks = await weatherHistory({
+      lat: c.latitude,
+      lng: c.longitude,
+      timezone: c.timezone || "UTC",
+      units,
+    });
+    return {
+      ...base,
+      note: "Modelled weather for the course's location. Fog is reported or likely (near-saturated air, light wind). Hail shows only when storms with hail are reported. An on-site station will replace this once connected.",
+      extra: <WeatherHistory key="wx" weeks={weeks} units={units} />,
+    };
+  } catch (e) {
+    console.error("weather history", e);
+    return {
+      ...base,
+      pill: { label: "Unavailable", tone: "warn" },
+      note: "The weather service didn't answer. Try again in a few minutes.",
+    };
+  }
 }

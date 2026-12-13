@@ -952,3 +952,72 @@ button.switch {
   border-radius: 6px;
   border: 1px dashed var(--hair);
 }
+
+/* Weather history: week groups, one line per day */
+.wx-hist {
+  overflow-x: auto;
+}
+.wx-row {
+  display: grid;
+  grid-template-columns: 150px 120px 110px 130px 70px 80px 90px;
+  gap: 0 12px;
+  align-items: center;
+  min-width: 800px;
+  padding: 7px 8px;
+  font-size: 13px;
+}
+.wx-row > span {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.wx-head {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--hair);
+}
+.wx-sub {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.wx-week {
+  border-bottom: 1px solid var(--hair);
+}
+.wx-sum {
+  cursor: pointer;
+  list-style: none;
+  position: relative;
+}
+.wx-sum::-webkit-details-marker {
+  display: none;
+}
+.wx-sum:hover {
+  background: var(--soft);
+}
+.wx-sum > span:first-child {
+  padding-left: 16px;
+}
+.wx-sum::before {
+  content: "›";
+  position: absolute;
+  left: 8px;
+  top: 9px;
+  color: var(--ink-3);
+  transition: transform 0.15s;
+}
+.wx-week[open] > .wx-sum::before {
+  transform: rotate(90deg);
+}
+.wx-week[open] > .wx-sum {
+  background: var(--accent-wash);
+}
+.wx-day {
+  border-top: 1px solid var(--hair);
+}
+.wx-day > span:first-child {
+  padding-left: 16px;
+  color: var(--ink-2);
+}
