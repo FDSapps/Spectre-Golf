@@ -57,14 +57,17 @@ export function SectionCards({
   toolbar?: React.ReactNode; // shown above the cards (e.g. a view toggle)
   tiles?: { label: string; n: string | number; tone?: Tone; section: string }[]; // count tiles over the section
 }) {
-  const [open, setOpen] = useState<string | null>(initial ?? null);
+  // undefined: nothing picked yet (desktop shows the first card); null: the
+  // person unselected the card by clicking it again.
+  const [open, setOpen] = useState<string | null | undefined>(initial ?? undefined);
   const [showEmpty, setShowEmpty] = useState(false);
-  // Desktop always shows a card (the first until one is picked); phones show
-  // the stack until a card is tapped.
+  // Desktop shows the first card until one is picked; clicking the selected
+  // card again unselects it. Phones show the stack until a card is tapped.
   const card =
-    cards.find((c) => c.id === open) ??
-    cards.find((c) => c.variant !== "add") ??
-    cards[0];
+    open === null
+      ? undefined
+      : (cards.find((c) => c.id === open) ??
+        (open === undefined ? (cards.find((c) => c.variant !== "add") ?? cards[0]) : undefined));
   const selected = card;
 
   // Keep the open section in the address, so a link or refresh lands on it.
@@ -85,7 +88,7 @@ export function SectionCards({
               type="button"
               className="tile"
               aria-pressed={card?.id === t.section && !!open}
-              onClick={() => setOpen(t.section)}
+              onClick={() => setOpen(card?.id === t.section ? null : t.section)}
             >
               <span className="lbl">{t.label}</span>
               <span className={`mono text-[26px] font-medium leading-tight ${t.tone ? `tone-${t.tone}` : ""}`}>{t.n}</span>
@@ -152,7 +155,7 @@ export function SectionCards({
                 type="button"
                 className={`sec-item ${c.variant === "add" ? "sec-item-add" : ""}`}
                 aria-pressed={on}
-                onClick={() => setOpen(c.id)}
+                onClick={() => setOpen(on ? null : c.id)}
               >
                 {(c.avatar || c.photoUrl) && (
                   <Avatar text={c.avatar} photoUrl={c.photoUrl} size={32} />
@@ -180,6 +183,9 @@ export function SectionCards({
           )}
         </section>
 
+        {!card && (
+          <div className="hidden flex-1 items-center justify-center p-6 text-[var(--ink-3)] md:flex">Pick a card to see its details.</div>
+        )}
         {card && (
           <aside
             aria-label={card.title}
