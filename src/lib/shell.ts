@@ -4,11 +4,18 @@ import { effectivePermissions, type CoursePermission, type CourseRole } from "@/
 import type { Me } from "@/lib/people";
 import type { NavItem } from "@/components/shell/nav";
 
-export type ShellCourse = { id: string; name: string; holes: number | null; timezone: string | null };
+export type ShellCourse = {
+  id: string;
+  name: string;
+  holes: number | null;
+  timezone: string | null;
+  clientName: string | null;
+};
 
 export type CourseAccess = {
   course: ShellCourse;
   role: CourseRole | null; // null: Spectre staff who isn't a member here
+  overview: boolean; // the course page (everyone but crew)
   chat: boolean;
   people: boolean;
   settings: boolean;
@@ -21,15 +28,17 @@ export async function getCourseAccess(me: Me, courseId: string): Promise<CourseA
   if (!membership && !me.isStaff) return null;
 
   const db = membership ? await supabaseForUser() : supabaseAdmin();
-  const [{ data: course }, { data: grants }] = await Promise.all([
-    db.from("courses").select("id, name, holes, timezone").eq("id", courseId).maybeSingle(),
+  const [{ data: row }, { data: grants }] = await Promise.all([
+    db.from("courses").select("id, name, holes, timezone, organizations(name)").eq("id", courseId).maybeSingle(),
     membership
       ? db.from("member_permissions").select("permission").eq("course_id", courseId).eq("person_id", me.personId)
       : Promise.resolve({ data: [] as { permission: string }[] }),
   ]);
-  if (!course) return null;
+  if (!row) return null;
+  const org = row.organizations as unknown as { name: string } | null;
+  const course: ShellCourse = { id: row.id, name: row.name, holes: row.holes, timezone: row.timezone, clientName: org?.name ?? null };
 
-  if (!membership) return { course, role: null, chat: true, people: true, settings: true };
+  if (!membership) return { course, role: null, overview: true, chat: true, people: true, settings: true };
 
   const perms = effectivePermissions(
     membership.role,
@@ -38,6 +47,7 @@ export async function getCourseAccess(me: Me, courseId: string): Promise<CourseA
   return {
     course,
     role: membership.role,
+    overview: membership.role !== "crew",
     // Same rule as inChat() in chat-rules: owners/GMs only with "See crew chat".
     chat: membership.role !== "owner_gm" || perms.has("view_crew_chat"),
     people: perms.has("add_people"),
@@ -50,20 +60,24 @@ export function chatOnly(me: Me): boolean {
   return !me.isStaff && me.courses.length > 0 && me.courses.every((c) => c.role === "crew");
 }
 
-// The rail, in order. Module pages from the mockup (Intelligence, Ground
-// Sensors, ...) join here as each one is built.
+// The rail, in order. Inside a course: that course's places first, then the
+// way back out. Module pages from the mockup (Intelligence, Ground Sensors,
+// ...) join the course group as each one is built.
 export function buildNav(me: Me | null, access?: CourseAccess): NavItem[] {
   const items: NavItem[] = [];
-  if (!me || !chatOnly(me)) items.push({ href: "/", label: "Home", icon: "home" });
   if (access) {
     const base = `/courses/${access.course.id}`;
-    if (access.chat) items.push({ href: `${base}/chat`, label: "Crew Chat", icon: "chat" });
-    if (access.people) items.push({ href: `${base}/people`, label: "People", icon: "people" });
-    if (access.settings) items.push({ href: `${base}/settings`, label: "Course settings", icon: "settings" });
+    const c = (item: Omit<NavItem, "group">) => items.push({ ...item, group: "course" });
+    if (access.overview) c({ href: base, label: "Course", icon: "course", exact: true });
+    if (access.chat) c({ href: `${base}/chat`, label: "Crew Chat", icon: "chat" });
+    if (access.people) c({ href: `${base}/people`, label: "People", icon: "people" });
+    if (access.settings) c({ href: `${base}/settings`, label: "Settings", icon: "settings" });
   }
+  const g = (item: Omit<NavItem, "group">) => items.push({ ...item, group: "global" });
+  if (!me || !chatOnly(me)) g({ href: "/", label: access ? "All courses" : "Home", icon: "home" });
   if (me?.isStaff) {
-    items.push({ href: "/clients", label: "Clients & Courses", icon: "clients" });
-    items.push({ href: "/admin", label: "Spectre staff", icon: "admin" });
+    g({ href: "/clients", label: "Clients & Courses", icon: "clients" });
+    g({ href: "/admin", label: "Spectre staff", icon: "admin" });
   }
   return items;
 }

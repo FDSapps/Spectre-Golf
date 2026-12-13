@@ -1,4 +1,10 @@
-/* Spectre colours on top of Stream's dark theme. */
+/* Spectre colours on top of Stream's light theme. */
+.str-chat__theme-light {
+  --str-chat__accent-primary: #0b6fa8;
+  --str-chat__primary-color: #0b6fa8;
+}
+
+/* (Dark theme, kept for reference.) */
 .str-chat__theme-dark {
   --str-chat__accent-primary: #38a8e8;
   --str-chat__background-core-app: #0f2340;

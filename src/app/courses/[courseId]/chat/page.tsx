@@ -58,7 +58,7 @@ export default async function ChatPage({ params }: { params: Promise<{ courseId:
     .sort((a, b) => a.fullName.localeCompare(b.fullName));
 
   return (
-    <Dark>
+    <div className="h-full min-h-0">
       <CrewChat
         apiKey={process.env.NEXT_PUBLIC_STREAM_API_KEY!}
         courseId={courseId}
@@ -66,9 +66,9 @@ export default async function ChatPage({ params }: { params: Promise<{ courseId:
         me={{ id: me.personId, name: me.fullName, language: (me.language || "en").slice(0, 2) }}
         canManage={me.isStaff || managesChannels(viewer)}
         people={people}
-          names={Object.fromEntries(roster.map((m) => [m.personId, m.fullName]))}
+        names={Object.fromEntries(roster.map((m) => [m.personId, m.fullName]))}
       />
-    </Dark>
+    </div>
   );
 }
 

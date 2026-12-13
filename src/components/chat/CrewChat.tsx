@@ -9,7 +9,9 @@ import {
   MessageList,
   Streami18n,
   useCreateChatClient,
+  WithComponents,
 } from "stream-chat-react";
+import { AttachLabels, CrewAttachmentSelector } from "./CrewAttachmentSelector";
 import "stream-chat-react/css/index.css";
 import "./crew-chat.css";
 import { chatText, type ChatText } from "@/lib/chat-i18n";
@@ -179,9 +181,11 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
     (row: Row, push = true) => {
       if (!client) return;
       const ch = client.channel("messaging", row.id);
+      const entering = !activeId.current;
+      setActive(null);
       setActiveRow(row);
       activeId.current = row.id;
-      if (push) history.pushState({ crewChat: row.id }, "");
+      if (push && entering) history.pushState({ crewChat: row.id }, "");
       // Stream's channel view expects the channel to be loaded first.
       translateMissing(row.id, null);
       ch.watch()
@@ -215,202 +219,227 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
     [open],
   );
 
-  if (!client) {
-    return <Shell t={t} courseName={courseName}><p className="px-5 py-8 text-slate-300">{error ?? t.connecting}</p></Shell>;
-  }
-
-  return (
-    <Chat client={client as unknown as StreamChat} i18nInstance={i18n} theme="str-chat__theme-dark">
-      {activeRow && !active ? (
-        // Opening a conversation: show progress instead of the list.
-        <div className="flex h-full flex-col items-center justify-center gap-4 text-slate-300">
-          <div className="font-semibold text-white">{activeRow.name}</div>
-          <div>{t.connecting}</div>
-        </div>
-      ) : active && activeRow ? (
-        <div className="crew-chat flex h-full flex-col">
-          <Channel channel={active}>
-            <div className="flex h-full min-h-0 flex-col">
-              <header className="flex items-center gap-3 border-b border-white/10 bg-[var(--navy-deep)] px-3 py-2">
-                <button onClick={() => history.back()} className="min-h-11 min-w-11 text-2xl text-sky-300" aria-label={t.back}>
-                  ‹
-                </button>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold">{activeRow.name}</div>
-                  <div className="truncate text-xs text-slate-400">
-                    {activeRow.kind === "all"
-                      ? t.allCrewSub
-                      : activeRow.kind === "team"
-                        ? `${activeRow.memberIds.length} ${t.members}`
-                        : courseName}
-                  </div>
-                </div>
-                {canManage && activeRow.kind === "team" && (
-                  <button onClick={() => setSheet("edit")} className="min-h-11 rounded-lg px-3 text-sm text-sky-300">
-                    {t.edit}
-                  </button>
-                )}
-              </header>
-              <MessageList />
-              <MessageComposer audioRecordingEnabled />
-            </div>
-          </Channel>
-          {sheet === "edit" && (
-            <ChannelSheet
-              t={t}
-              title={t.edit}
-              people={people}
-              me={me}
-              initialName={activeRow.name}
-              initialMembers={activeRow.memberIds}
-              submitLabel={t.save}
-              onCancel={() => setSheet(null)}
-              onSubmit={async (name, ids) => {
-                await updateTeamChannelAction(courseId, activeRow.id, name, ids);
-                setActiveRow({ ...activeRow, name, memberIds: ids });
-                setSheet(null);
-              }}
-              onDelete={async () => {
-                if (!confirm(t.confirmDelete)) return;
-                const id = activeRow.id;
-                // Leave the conversation first: Stream ends the channel the
-                // moment it is deleted.
-                leave();
-                await deleteTeamChannelAction(courseId, id);
-                load();
-              }}
-            />
-          )}
-        </div>
-      ) : (
-        <Shell t={t} courseName={courseName}>
-          {error && <p className="mx-5 mt-4 rounded-lg bg-red-500/20 px-3 py-2 text-sm">{error}</p>}
-          <ChannelListView
-            t={t}
-            rows={rows}
-            allCrewId={allCrewChannelId(courseId)}
-            onOpen={(r) => open(r)}
-          />
-          <div className="sticky bottom-0 mt-auto flex gap-3 border-t border-white/10 bg-[var(--navy)] px-5 py-4">
-            {canManage && (
-              <button onClick={() => setSheet("newChannel")} className="min-h-12 flex-1 rounded-xl border border-white/30 font-semibold">
-                + {t.newChannel}
-              </button>
-            )}
-            <button onClick={() => setSheet("newMessage")} className="min-h-12 flex-1 rounded-xl bg-[var(--sky)] font-semibold text-[var(--navy-deep)]">
-              {t.newMessage}
-            </button>
-          </div>
-          {sheet === "newChannel" && (
-            <ChannelSheet
-              t={t}
-              title={t.newChannel}
-              people={people}
-              me={me}
-              initialName=""
-              initialMembers={[]}
-              submitLabel={t.create}
-              onCancel={() => setSheet(null)}
-              onSubmit={async (name, ids) => {
-                const id = await createTeamChannelAction(courseId, name, ids);
-                setSheet(null);
-                openById(id, "team", name, [me.id, ...ids]);
-              }}
-            />
-          )}
-          {sheet === "newMessage" && (
-            <PersonSheet
-              t={t}
-              people={people.filter((p) => p.personId !== me.id)}
-              onCancel={() => setSheet(null)}
-              onPick={async (p) => {
-                const id = await openDirectChannelAction(courseId, p.personId);
-                setSheet(null);
-                openById(id, "dm", p.fullName, [me.id, p.personId]);
-              }}
-            />
-          )}
-        </Shell>
+  const sheets = (
+    <>
+      {sheet === "newChannel" && (
+        <ChannelSheet
+          t={t}
+          title={t.newChannel}
+          people={people}
+          me={me}
+          initialName=""
+          initialMembers={[]}
+          submitLabel={t.create}
+          onCancel={() => setSheet(null)}
+          onSubmit={async (name, ids) => {
+            const id = await createTeamChannelAction(courseId, name, ids);
+            setSheet(null);
+            openById(id, "team", name, [me.id, ...ids]);
+          }}
+        />
       )}
+      {sheet === "newMessage" && (
+        <PersonSheet
+          t={t}
+          people={people.filter((p) => p.personId !== me.id)}
+          onCancel={() => setSheet(null)}
+          onPick={async (p) => {
+            const id = await openDirectChannelAction(courseId, p.personId);
+            setSheet(null);
+            openById(id, "dm", p.fullName, [me.id, p.personId]);
+          }}
+        />
+      )}
+      {sheet === "edit" && activeRow && (
+        <ChannelSheet
+          t={t}
+          title={t.edit}
+          people={people}
+          me={me}
+          initialName={activeRow.name}
+          initialMembers={activeRow.memberIds}
+          submitLabel={t.save}
+          onCancel={() => setSheet(null)}
+          onSubmit={async (name, ids) => {
+            await updateTeamChannelAction(courseId, activeRow.id, name, ids);
+            setActiveRow({ ...activeRow, name, memberIds: ids });
+            setSheet(null);
+          }}
+          onDelete={async () => {
+            if (!confirm(t.confirmDelete)) return;
+            const id = activeRow.id;
+            // Leave the conversation first: Stream ends the channel the
+            // moment it is deleted.
+            leave();
+            await deleteTeamChannelAction(courseId, id);
+            load();
+          }}
+        />
+      )}
+    </>
+  );
+
+  // Cards on the left (one per channel or private conversation); the chosen
+  // one's live thread on the right. On phones the thread takes the screen.
+  const list = (
+    <section
+      aria-label={t.title}
+      className={`${activeRow ? "hidden md:flex" : "flex"} min-h-0 w-full shrink-0 flex-col overflow-y-auto border-[var(--hair)] md:w-[360px] md:border-r lg:w-[400px]`}
+    >
+      <header className="px-4 pt-5">
+        <h1 className="text-[22px] font-bold">{t.title}</h1>
+        <div className="text-sm text-[var(--ink-3)]">{courseName}</div>
+      </header>
+      {error && <p className="mx-4 mt-3 rounded-lg bg-[var(--bad-wash)] px-3 py-2 text-sm text-[var(--bad)]">{error}</p>}
+      <ChannelCards t={t} rows={client ? rows : null} allCrewId={allCrewChannelId(courseId)} activeId={activeRow?.id ?? null} onOpen={(r) => open(r)} />
+      <div className="sticky bottom-0 mt-auto flex gap-2 border-t border-[var(--hair)] bg-[var(--ground)] px-4 py-3">
+        {canManage && (
+          <button onClick={() => setSheet("newChannel")} disabled={!client} className="btn flex-1">
+            + {t.newChannel}
+          </button>
+        )}
+        <button onClick={() => setSheet("newMessage")} disabled={!client} className="btn-pri flex-1">
+          {t.newMessage}
+        </button>
+      </div>
+    </section>
+  );
+
+  const thread =
+    client && active && activeRow ? (
+      <div className="crew-chat flex h-full min-h-0 flex-col">
+        <AttachLabels.Provider value={{ photoVideo: t.photoVideo }}>
+          <WithComponents overrides={{ AttachmentSelector: CrewAttachmentSelector }}>
+            <Channel channel={active}>
+              <div className="flex h-full min-h-0 flex-col">
+                <header className="flex items-center gap-3 border-b border-[var(--hair)] bg-[var(--panel)] px-3 py-2">
+                  <button onClick={() => history.back()} className="min-h-11 min-w-11 text-2xl text-[var(--accent)] md:hidden" aria-label={t.back}>
+                    ‹
+                  </button>
+                  <div className="min-w-0 flex-1 md:pl-2">
+                    <div className="truncate font-semibold">{activeRow.name}</div>
+                    <div className="truncate text-xs text-[var(--ink-3)]">
+                      {activeRow.kind === "all"
+                        ? t.allCrewSub
+                        : activeRow.kind === "team"
+                          ? `${activeRow.memberIds.length} ${t.members}`
+                          : courseName}
+                    </div>
+                  </div>
+                  {canManage && activeRow.kind === "team" && (
+                    <button onClick={() => setSheet("edit")} className="min-h-11 rounded-lg px-3 text-sm text-[var(--accent)]">
+                      {t.edit}
+                    </button>
+                  )}
+                </header>
+                <MessageList />
+                <MessageComposer audioRecordingEnabled />
+              </div>
+            </Channel>
+          </WithComponents>
+        </AttachLabels.Provider>
+      </div>
+    ) : (
+      <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-[var(--ink-3)]">
+        {activeRow ? (
+          <>
+            <div className="font-semibold text-[var(--ink)]">{activeRow.name}</div>
+            <div>{t.connecting}</div>
+          </>
+        ) : (
+          <div>{client ? t.pickChannel : (error ?? t.connecting)}</div>
+        )}
+      </div>
+    );
+
+  const layout = (
+    <div className="flex h-full min-h-0 text-[var(--ink)]">
+      {list}
+      <section className={`${activeRow ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-1 flex-col bg-[var(--panel)]`}>{thread}</section>
+      {sheets}
+    </div>
+  );
+
+  if (!client) return layout;
+  return (
+    <Chat client={client as unknown as StreamChat} i18nInstance={i18n} theme="str-chat__theme-light">
+      {layout}
     </Chat>
   );
 }
 
-function Shell({ t, courseName, children }: { t: ChatText; courseName: string; children: React.ReactNode }) {
-  return (
-    <div className="mx-auto flex min-h-full max-w-xl flex-col">
-      <header className="px-5 pt-6">
-        <h1 className="font-[family-name:var(--font-inter-tight)] text-2xl font-semibold">{t.title}</h1>
-        <div className="text-sm text-slate-300">{courseName}</div>
-      </header>
-      {children}
-    </div>
-  );
-}
-
-function ChannelListView({
+function ChannelCards({
   t,
   rows,
   allCrewId,
+  activeId,
   onOpen,
 }: {
   t: ChatText;
   rows: Row[] | null;
   allCrewId: string;
+  activeId: string | null;
   onOpen: (r: Row) => void;
 }) {
-  if (!rows) return <p className="px-5 py-8 text-slate-300">{t.connecting}</p>;
+  if (!rows) return <p className="px-4 py-8 text-[var(--ink-3)]">{t.connecting}</p>;
   // "All crew" first, then team channels, then private messages, newest first.
   const all = rows.filter((r) => r.id === allCrewId);
   const teams = rows.filter((r) => r.kind === "team");
   const dms = rows.filter((r) => r.kind === "dm");
   return (
-    <div className="mt-4 flex-1">
-      <Section label={t.channels}>
+    <div className="flex flex-1 flex-col gap-4 px-4 py-4">
+      <CardGroup label={t.channels}>
         {[...all, ...teams].map((r) => (
-          <RowItem key={r.id} r={r} icon="#" onOpen={onOpen} />
+          <ChannelCard key={r.id} r={r} t={t} icon="#" active={r.id === activeId} onOpen={onOpen} />
         ))}
-      </Section>
+      </CardGroup>
       {dms.length > 0 && (
-        <Section label={t.messages}>
+        <CardGroup label={t.messages}>
           {dms.map((r) => (
-            <RowItem key={r.id} r={r} icon={initials(r.name)} onOpen={onOpen} />
+            <ChannelCard key={r.id} r={r} t={t} icon={initials(r.name)} active={r.id === activeId} onOpen={onOpen} />
           ))}
-        </Section>
+        </CardGroup>
       )}
     </div>
   );
 }
 
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
+function CardGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <section className="mb-4">
-      <h2 className="px-5 pb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</h2>
-      <ul>{children}</ul>
+    <section className="flex flex-col gap-2">
+      <span className="lbl">{label}</span>
+      <ul className="flex flex-col gap-2">{children}</ul>
     </section>
   );
 }
 
-function RowItem({ r, icon, onOpen }: { r: Row; icon: string; onOpen: (r: Row) => void }) {
+function ChannelCard({ r, t, icon, active, onOpen }: { r: Row; t: ChatText; icon: string; active: boolean; onOpen: (r: Row) => void }) {
+  const kind = r.kind === "all" ? t.allCrewSub : r.kind === "team" ? t.team : t.private;
   return (
     <li>
-      <button onClick={() => onOpen(r)} className="flex w-full items-center gap-3 px-5 py-3 text-left active:bg-white/5">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--navy-deep)] font-semibold text-sky-300">
-          {icon}
+      <button onClick={() => onOpen(r)} aria-pressed={active} className="sec-card w-full !gap-2">
+        <span className="flex w-full items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-line)] bg-[var(--accent-wash)] text-sm font-semibold text-[var(--accent)]">
+            {icon}
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col text-left">
+            <span className={`truncate text-sm ${r.unread ? "font-bold" : "font-semibold"}`}>{r.name}</span>
+            <span className="truncate text-xs text-[var(--ink-3)]">
+              {kind}
+              {r.kind === "team" && ` · ${r.memberIds.length} ${t.members}`}
+            </span>
+          </span>
+          {r.unread > 0 ? (
+            <span className="pill p-acc">
+              <i />
+              {r.unread}
+            </span>
+          ) : (
+            <span className="shrink-0 text-xs text-[var(--ink-3)]">{r.at ? shortTime(r.at) : ""}</span>
+          )}
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-2">
-            <span className={`truncate ${r.unread ? "font-bold" : "font-semibold"}`}>{r.name}</span>
-            <span className="ml-auto shrink-0 text-xs text-slate-400">{r.at ? shortTime(r.at) : ""}</span>
-          </span>
-          <span className="flex items-center gap-2">
-            <span className={`truncate text-sm ${r.unread ? "text-white" : "text-slate-400"}`}>{r.preview || " "}</span>
-            {r.unread > 0 && (
-              <span className="ml-auto min-w-6 shrink-0 rounded-full bg-[var(--sky)] px-2 text-center text-xs font-bold leading-6 text-[var(--navy-deep)]">
-                {r.unread}
-              </span>
-            )}
-          </span>
+        <span className={`w-full truncate text-left text-sm ${r.unread ? "text-[var(--ink)]" : "text-[var(--ink-2)]"}`}>
+          {r.preview || t.noMessages}
         </span>
       </button>
     </li>
@@ -419,7 +448,7 @@ function RowItem({ r, icon, onOpen }: { r: Row; icon: string; onOpen: (r: Row) =
 
 function Sheet({ title, onCancel, t, children }: { title: string; onCancel: () => void; t: ChatText; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--navy)]">
+    <div className="fixed inset-0 z-50 flex flex-col bg-[var(--navy)] text-white">
       <header className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
         <button onClick={onCancel} className="min-h-11 text-sky-300">
           {t.cancel}

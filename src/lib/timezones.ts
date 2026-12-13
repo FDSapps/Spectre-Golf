@@ -33,9 +33,12 @@ export function timeZoneGroups(): TimeZoneGroup[] {
   return [...groups.entries()].map(([region, zones]) => ({ region, zones }));
 }
 
-// Today's date for a course, falling back to UTC if its time zone is unknown.
-export function courseDate(tz?: string | null): string {
-  const opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" };
+// Today's date for a course (with its local time when asked), falling back
+// to UTC if its time zone is unknown.
+export function courseDate(tz?: string | null, withTime = false): string {
   const zone = tz && isValidTimeZone(tz) ? tz : "UTC";
-  return new Date().toLocaleDateString("en-US", { ...opts, timeZone: zone });
+  const date = new Date().toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short", timeZone: zone });
+  if (!withTime) return date;
+  const time = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone });
+  return `${date} · ${time}${zone === "UTC" ? " UTC" : ""}`;
 }
