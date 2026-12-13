@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Channel as StreamChannel, StreamChat } from "stream-chat";
 import {
@@ -26,7 +27,12 @@ import {
   updateTeamChannelAction,
 } from "@/app/courses/[courseId]/chat/actions";
 
-type Person = { personId: string; fullName: string; role: CourseRole; always: boolean };
+type Person = {
+  personId: string;
+  fullName: string;
+  role: CourseRole;
+  always: boolean;
+};
 type Me = { id: string; name: string; language: string };
 
 type Row = {
@@ -43,6 +49,8 @@ type Props = {
   apiKey: string;
   courseId: string;
   courseName: string;
+  // Link back to the course page, for people who can open it (not crew).
+  courseHref?: string;
   me: Me;
   canManage: boolean;
   people: Person[];
@@ -50,20 +58,47 @@ type Props = {
   names: Record<string, string>;
 };
 
-export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, names }: Props) {
+export function CrewChat({
+  apiKey,
+  courseId,
+  courseName,
+  courseHref,
+  me,
+  canManage,
+  people,
+  names,
+}: Props) {
   const t = chatText(me.language);
-  const tokenProvider = useCallback(() => chatTokenAction(courseId), [courseId]);
-  const userData = useMemo(() => ({ id: me.id, name: me.name, language: me.language }), [me]);
-  const client = useCreateChatClient({ apiKey, tokenOrProvider: tokenProvider, userData });
-  const i18n = useMemo(() => new Streami18n({ language: me.language === "es" ? "es" : "en" }), [me.language]);
+  const tokenProvider = useCallback(
+    () => chatTokenAction(courseId),
+    [courseId],
+  );
+  const userData = useMemo(
+    () => ({ id: me.id, name: me.name, language: me.language }),
+    [me],
+  );
+  const client = useCreateChatClient({
+    apiKey,
+    tokenOrProvider: tokenProvider,
+    userData,
+  });
+  const i18n = useMemo(
+    () => new Streami18n({ language: me.language === "es" ? "es" : "en" }),
+    [me.language],
+  );
 
   const [rows, setRows] = useState<Row[] | null>(null);
   const [active, setActive] = useState<StreamChannel | null>(null);
   const [activeRow, setActiveRow] = useState<Row | null>(null);
-  const [sheet, setSheet] = useState<null | "newChannel" | "newMessage" | "edit">(null);
+  const [sheet, setSheet] = useState<
+    null | "newChannel" | "newMessage" | "edit"
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
-  const peopleById = useMemo(() => new Map(people.map((p) => [p.personId, p])), [people]);
+  const peopleById = useMemo(
+    () => new Map(people.map((p) => [p.personId, p])),
+    [people],
+  );
 
   // Fill in my language where Stream's automatic translation skipped it
   // (it only covers one language when a channel mixes three or more).
@@ -74,16 +109,22 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
         const key = `channel:${channelId}`;
         if (asked.current.has(key)) return;
         asked.current.add(key);
-        translateForMeAction(courseId, channelId).catch((e) => console.error(e));
+        translateForMeAction(courseId, channelId).catch((e) =>
+          console.error(e),
+        );
         return;
       }
       const ids = msgs.flatMap((m) => {
         const msg = m as MsgLike & { id?: string };
-        if (!msg.id || asked.current.has(msg.id) || !needsTranslation(msg, me)) return [];
+        if (!msg.id || asked.current.has(msg.id) || !needsTranslation(msg, me))
+          return [];
         asked.current.add(msg.id);
         return [msg.id];
       });
-      if (ids.length) translateForMeAction(courseId, channelId, ids).catch((e) => console.error(e));
+      if (ids.length)
+        translateForMeAction(courseId, channelId, ids).catch((e) =>
+          console.error(e),
+        );
     },
     [courseId, me],
   );
@@ -93,7 +134,11 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
     try {
       const res = await client.queryChannels({
         // course_id is a custom field Spectre sets on every channel.
-        filter_conditions: { type: "messaging", members: { $in: [me.id] }, course_id: courseId } as never,
+        filter_conditions: {
+          type: "messaging",
+          members: { $in: [me.id] },
+          course_id: courseId,
+        } as never,
         sort: [{ field: "last_message_at", direction: -1 }],
         limit: 30,
         message_limit: 1,
@@ -107,10 +152,15 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
           const custom = flatCustom(c.channel);
           if (custom.course_id !== courseId) return [];
           const kind = (custom.kind as ChannelKind) ?? "team";
-          const memberIds = (c.members ?? []).flatMap((m) => (m.user_id ? [m.user_id] : []));
-          const pair = Array.isArray(custom.pair) ? (custom.pair as string[]) : [];
+          const memberIds = (c.members ?? []).flatMap((m) =>
+            m.user_id ? [m.user_id] : [],
+          );
+          const pair = Array.isArray(custom.pair)
+            ? (custom.pair as string[])
+            : [];
           const other =
-            memberIds.find((id) => id !== me.id && id !== "spectre") ?? pair.find((id) => id !== me.id);
+            memberIds.find((id) => id !== me.id && id !== "spectre") ??
+            pair.find((id) => id !== me.id);
           const left = !!other && !peopleById.has(other);
           const otherName =
             ((other && (peopleById.get(other)?.fullName || names[other])) ||
@@ -122,11 +172,17 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
             {
               id: c.channel.id,
               kind,
-              name: kind === "all" ? t.allCrew : kind === "dm" ? otherName : String(custom.name ?? ""),
+              name:
+                kind === "all"
+                  ? t.allCrew
+                  : kind === "dm"
+                    ? otherName
+                    : String(custom.name ?? ""),
               memberIds: memberIds.filter((id) => id !== "spectre"),
               preview: last ? previewOf(last, me, t) : "",
               at: toMs(c.channel.last_message_at),
-              unread: c.read?.find((r) => r.user?.id === me.id)?.unread_messages ?? 0,
+              unread:
+                c.read?.find((r) => r.user?.id === me.id)?.unread_messages ?? 0,
             },
           ];
         }),
@@ -143,7 +199,8 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
     setSheet(null);
     setActive(null);
     setActiveRow(null);
-    if ((history.state as { crewChat?: string } | null)?.crewChat) history.replaceState(null, "");
+    if ((history.state as { crewChat?: string } | null)?.crewChat)
+      history.replaceState(null, "");
   }, []);
 
   // Refresh the list when something changes on any of my channels.
@@ -157,13 +214,16 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
       // The open conversation was deleted, or I was taken out of it: go back
       // to the list before Stream's view tries to use the ended channel.
       if (
-        (type === "channel.deleted" || type === "notification.channel_deleted" || type === "notification.removed_from_channel") &&
+        (type === "channel.deleted" ||
+          type === "notification.channel_deleted" ||
+          type === "notification.removed_from_channel") &&
         ev.channel_id &&
         ev.channel_id === activeId.current
       ) {
         leave();
       }
-      if (type === "message.new" && ev.channel_id && ev.message) translateMissing(ev.channel_id, [ev.message]);
+      if (type === "message.new" && ev.channel_id && ev.message)
+        translateMissing(ev.channel_id, [ev.message]);
       if (
         type.startsWith("message.") ||
         type.startsWith("notification.") ||
@@ -287,18 +347,44 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
       className={`${activeRow ? "hidden md:flex" : "flex"} min-h-0 w-full shrink-0 flex-col overflow-y-auto border-[var(--hair)] md:w-[360px] md:border-r lg:w-[400px]`}
     >
       <header className="px-4 pt-5">
+        {courseHref && (
+          <Link
+            href={courseHref}
+            className="mb-1 inline-flex items-center gap-1 text-[13px] text-[var(--accent)] hover:underline"
+          >
+            <span aria-hidden="true">←</span> {courseName}
+          </Link>
+        )}
         <h1 className="text-[22px] font-bold">{t.title}</h1>
-        <div className="text-sm text-[var(--ink-3)]">{courseName}</div>
+        {!courseHref && <div className="text-sm text-[var(--ink-3)]">{courseName}</div>}
       </header>
-      {error && <p className="mx-4 mt-3 rounded-lg bg-[var(--bad-wash)] px-3 py-2 text-sm text-[var(--bad)]">{error}</p>}
-      <ChannelCards t={t} rows={client ? rows : null} allCrewId={allCrewChannelId(courseId)} activeId={activeRow?.id ?? null} onOpen={(r) => open(r)} />
+      {error && (
+        <p className="mx-4 mt-3 rounded-lg bg-[var(--bad-wash)] px-3 py-2 text-sm text-[var(--bad)]">
+          {error}
+        </p>
+      )}
+      <ChannelCards
+        t={t}
+        rows={client ? rows : null}
+        allCrewId={allCrewChannelId(courseId)}
+        activeId={activeRow?.id ?? null}
+        onOpen={(r) => open(r)}
+      />
       <div className="sticky bottom-0 mt-auto flex gap-2 border-t border-[var(--hair)] bg-[var(--ground)] px-4 py-3">
         {canManage && (
-          <button onClick={() => setSheet("newChannel")} disabled={!client} className="btn flex-1">
+          <button
+            onClick={() => setSheet("newChannel")}
+            disabled={!client}
+            className="btn flex-1"
+          >
             + {t.newChannel}
           </button>
         )}
-        <button onClick={() => setSheet("newMessage")} disabled={!client} className="btn-pri flex-1">
+        <button
+          onClick={() => setSheet("newMessage")}
+          disabled={!client}
+          className="btn-pri flex-1"
+        >
           {t.newMessage}
         </button>
       </div>
@@ -309,15 +395,23 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
     client && active && activeRow ? (
       <div className="crew-chat flex h-full min-h-0 flex-col">
         <AttachLabels.Provider value={{ photoVideo: t.photoVideo }}>
-          <WithComponents overrides={{ AttachmentSelector: CrewAttachmentSelector }}>
+          <WithComponents
+            overrides={{ AttachmentSelector: CrewAttachmentSelector }}
+          >
             <Channel channel={active}>
               <div className="flex h-full min-h-0 flex-col">
                 <header className="flex items-center gap-3 border-b border-[var(--hair)] bg-[var(--panel)] px-3 py-2">
-                  <button onClick={() => history.back()} className="min-h-11 min-w-11 text-2xl text-[var(--accent)] md:hidden" aria-label={t.back}>
+                  <button
+                    onClick={() => history.back()}
+                    className="min-h-11 min-w-11 text-2xl text-[var(--accent)] md:hidden"
+                    aria-label={t.back}
+                  >
                     ‹
                   </button>
                   <div className="min-w-0 flex-1 md:pl-2">
-                    <div className="truncate font-semibold">{activeRow.name}</div>
+                    <div className="truncate font-semibold">
+                      {activeRow.name}
+                    </div>
                     <div className="truncate text-xs text-[var(--ink-3)]">
                       {activeRow.kind === "all"
                         ? t.allCrewSub
@@ -327,7 +421,10 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
                     </div>
                   </div>
                   {canManage && activeRow.kind === "team" && (
-                    <button onClick={() => setSheet("edit")} className="min-h-11 rounded-lg px-3 text-sm text-[var(--accent)]">
+                    <button
+                      onClick={() => setSheet("edit")}
+                      className="min-h-11 rounded-lg px-3 text-sm text-[var(--accent)]"
+                    >
                       {t.edit}
                     </button>
                   )}
@@ -343,7 +440,9 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
       <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-[var(--ink-3)]">
         {activeRow ? (
           <>
-            <div className="font-semibold text-[var(--ink)]">{activeRow.name}</div>
+            <div className="font-semibold text-[var(--ink)]">
+              {activeRow.name}
+            </div>
             <div>{t.connecting}</div>
           </>
         ) : (
@@ -355,14 +454,22 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
   const layout = (
     <div className="flex h-full min-h-0 text-[var(--ink)]">
       {list}
-      <section className={`${activeRow ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-1 flex-col bg-[var(--panel)]`}>{thread}</section>
+      <section
+        className={`${activeRow ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-1 flex-col bg-[var(--panel)]`}
+      >
+        {thread}
+      </section>
       {sheets}
     </div>
   );
 
   if (!client) return layout;
   return (
-    <Chat client={client as unknown as StreamChat} i18nInstance={i18n} theme="str-chat__theme-light">
+    <Chat
+      client={client as unknown as StreamChat}
+      i18nInstance={i18n}
+      theme="str-chat__theme-light"
+    >
       {layout}
     </Chat>
   );
@@ -381,7 +488,8 @@ function ChannelCards({
   activeId: string | null;
   onOpen: (r: Row) => void;
 }) {
-  if (!rows) return <p className="px-4 py-8 text-[var(--ink-3)]">{t.connecting}</p>;
+  if (!rows)
+    return <p className="px-4 py-8 text-[var(--ink-3)]">{t.connecting}</p>;
   // "All crew" first, then team channels, then private messages, newest first.
   const all = rows.filter((r) => r.id === allCrewId);
   const teams = rows.filter((r) => r.kind === "team");
@@ -390,13 +498,27 @@ function ChannelCards({
     <div className="flex flex-1 flex-col gap-4 px-4 py-4">
       <CardGroup label={t.channels}>
         {[...all, ...teams].map((r) => (
-          <ChannelCard key={r.id} r={r} t={t} icon="#" active={r.id === activeId} onOpen={onOpen} />
+          <ChannelCard
+            key={r.id}
+            r={r}
+            t={t}
+            icon="#"
+            active={r.id === activeId}
+            onOpen={onOpen}
+          />
         ))}
       </CardGroup>
       {dms.length > 0 && (
         <CardGroup label={t.messages}>
           {dms.map((r) => (
-            <ChannelCard key={r.id} r={r} t={t} icon={initials(r.name)} active={r.id === activeId} onOpen={onOpen} />
+            <ChannelCard
+              key={r.id}
+              r={r}
+              t={t}
+              icon={initials(r.name)}
+              active={r.id === activeId}
+              onOpen={onOpen}
+            />
           ))}
         </CardGroup>
       )}
@@ -404,7 +526,13 @@ function ChannelCards({
   );
 }
 
-function CardGroup({ label, children }: { label: string; children: React.ReactNode }) {
+function CardGroup({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
     <section className="flex flex-col gap-2">
       <span className="lbl">{label}</span>
@@ -413,17 +541,38 @@ function CardGroup({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
-function ChannelCard({ r, t, icon, active, onOpen }: { r: Row; t: ChatText; icon: string; active: boolean; onOpen: (r: Row) => void }) {
-  const kind = r.kind === "all" ? t.allCrewSub : r.kind === "team" ? t.team : t.private;
+function ChannelCard({
+  r,
+  t,
+  icon,
+  active,
+  onOpen,
+}: {
+  r: Row;
+  t: ChatText;
+  icon: string;
+  active: boolean;
+  onOpen: (r: Row) => void;
+}) {
+  const kind =
+    r.kind === "all" ? t.allCrewSub : r.kind === "team" ? t.team : t.private;
   return (
     <li>
-      <button onClick={() => onOpen(r)} aria-pressed={active} className="sec-card w-full !gap-2">
+      <button
+        onClick={() => onOpen(r)}
+        aria-pressed={active}
+        className="sec-card w-full !gap-2"
+      >
         <span className="flex w-full items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--accent-line)] bg-[var(--accent-wash)] text-sm font-semibold text-[var(--accent)]">
             {icon}
           </span>
           <span className="flex min-w-0 flex-1 flex-col text-left">
-            <span className={`truncate text-sm ${r.unread ? "font-bold" : "font-semibold"}`}>{r.name}</span>
+            <span
+              className={`truncate text-sm ${r.unread ? "font-bold" : "font-semibold"}`}
+            >
+              {r.name}
+            </span>
             <span className="truncate text-xs text-[var(--ink-3)]">
               {kind}
               {r.kind === "team" && ` · ${r.memberIds.length} ${t.members}`}
@@ -435,10 +584,14 @@ function ChannelCard({ r, t, icon, active, onOpen }: { r: Row; t: ChatText; icon
               {r.unread}
             </span>
           ) : (
-            <span className="shrink-0 text-xs text-[var(--ink-3)]">{r.at ? shortTime(r.at) : ""}</span>
+            <span className="shrink-0 text-xs text-[var(--ink-3)]">
+              {r.at ? shortTime(r.at) : ""}
+            </span>
           )}
         </span>
-        <span className={`w-full truncate text-left text-sm ${r.unread ? "text-[var(--ink)]" : "text-[var(--ink-2)]"}`}>
+        <span
+          className={`w-full truncate text-left text-sm ${r.unread ? "text-[var(--ink)]" : "text-[var(--ink-2)]"}`}
+        >
           {r.preview || t.noMessages}
         </span>
       </button>
@@ -446,7 +599,17 @@ function ChannelCard({ r, t, icon, active, onOpen }: { r: Row; t: ChatText; icon
   );
 }
 
-function Sheet({ title, onCancel, t, children }: { title: string; onCancel: () => void; t: ChatText; children: React.ReactNode }) {
+function Sheet({
+  title,
+  onCancel,
+  t,
+  children,
+}: {
+  title: string;
+  onCancel: () => void;
+  t: ChatText;
+  children: React.ReactNode;
+}) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[var(--navy)] text-white">
       <header className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
@@ -536,13 +699,19 @@ function ChannelSheet({
                     }}
                   />
                   <span className="flex-1">{p.fullName}</span>
-                  <span className="text-xs text-slate-400">{ROLE_LABELS[p.role]}</span>
+                  <span className="text-xs text-slate-400">
+                    {ROLE_LABELS[p.role]}
+                  </span>
                 </label>
               </li>
             );
           })}
         </ul>
-        {err && <p className="mt-4 rounded-lg bg-red-500/20 px-3 py-2 text-sm">{err}</p>}
+        {err && (
+          <p className="mt-4 rounded-lg bg-red-500/20 px-3 py-2 text-sm">
+            {err}
+          </p>
+        )}
         <button
           disabled={busy || !name.trim()}
           onClick={() => run(() => onSubmit(name.trim(), [...picked]))}
@@ -580,8 +749,14 @@ function PersonSheet({
   return (
     <Sheet title={t.newMessage} onCancel={onCancel} t={t}>
       <p className="px-5 pt-4 text-sm text-slate-300">{t.messageWho}</p>
-      {err && <p className="mx-5 mt-3 rounded-lg bg-red-500/20 px-3 py-2 text-sm">{err}</p>}
-      {people.length === 0 && <p className="px-5 py-6 text-slate-400">{t.nobodyElse}</p>}
+      {err && (
+        <p className="mx-5 mt-3 rounded-lg bg-red-500/20 px-3 py-2 text-sm">
+          {err}
+        </p>
+      )}
+      {people.length === 0 && (
+        <p className="px-5 py-6 text-slate-400">{t.nobodyElse}</p>
+      )}
       <ul className="mt-2">
         {people.map((p) => (
           <li key={p.personId}>
@@ -604,7 +779,9 @@ function PersonSheet({
                 {initials(p.fullName)}
               </span>
               <span className="flex-1">{p.fullName}</span>
-              <span className="text-xs text-slate-400">{ROLE_LABELS[p.role]}</span>
+              <span className="text-xs text-slate-400">
+                {ROLE_LABELS[p.role]}
+              </span>
             </button>
           </li>
         ))}
@@ -635,7 +812,8 @@ function toMs(v: unknown): number | null {
 function shortTime(ms: number) {
   const d = new Date(ms);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString())
+    return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
@@ -659,7 +837,13 @@ type MsgLike = {
 
 function needsTranslation(m: MsgLike, me: Me) {
   const lang = m.i18n?.language;
-  return !!m.text && m.user?.id !== me.id && !!lang && lang !== me.language && !m.i18n?.[`${me.language}_text`];
+  return (
+    !!m.text &&
+    m.user?.id !== me.id &&
+    !!lang &&
+    lang !== me.language &&
+    !m.i18n?.[`${me.language}_text`]
+  );
 }
 
 function previewOf(m: object, me: Me, t: ChatText) {
@@ -667,8 +851,14 @@ function previewOf(m: object, me: Me, t: ChatText) {
   let body = msg.i18n?.[`${me.language}_text`] || msg.text || "";
   if (!body && msg.attachments?.length) {
     const type = msg.attachments[0]?.type;
-    body = type === "image" ? t.photo : type === "voiceRecording" || type === "audio" ? t.voice : t.file;
+    body =
+      type === "image"
+        ? t.photo
+        : type === "voiceRecording" || type === "audio"
+          ? t.voice
+          : t.file;
   }
-  const who = msg.user?.id === me.id ? t.you : (msg.user?.name ?? "").split(" ")[0];
+  const who =
+    msg.user?.id === me.id ? t.you : (msg.user?.name ?? "").split(" ")[0];
   return who ? `${who}: ${body}` : body;
 }
