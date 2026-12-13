@@ -1,0 +1,24 @@
+/* Spectre colours on top of Stream's dark theme. */
+.str-chat__theme-dark {
+  --str-chat__accent-primary: #38a8e8;
+  --str-chat__background-core-app: #0f2340;
+  --str-chat__background-core-surface: #0a1a31;
+}
+
+.crew-chat .str-chat__channel,
+.crew-chat .str-chat__main-panel,
+.crew-chat .str-chat__window {
+  height: 100%;
+  min-height: 0;
+}
+
+.crew-chat .str-chat__channel {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Keep the composer clear of the phone's home bar. */
+.crew-chat .str-chat__message-composer-container,
+.crew-chat .str-chat__message-composer {
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}

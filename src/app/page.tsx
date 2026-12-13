@@ -23,11 +23,19 @@ export default async function Home() {
           <PasskeyOffer />
           <ul className="mt-6 space-y-3">
             {me.courses.map((c) => (
-              <li key={c.courseId}>
-                <Link href={`/courses/${c.courseId}/people`} className="block rounded-xl bg-[var(--navy-deep)] px-4 py-3">
+              <li key={c.courseId} className="rounded-xl bg-[var(--navy-deep)]">
+                <div className="px-4 pt-3">
                   <div className="font-semibold">{c.courseName}</div>
-                  <div className="text-sm text-slate-300">{ROLE_LABELS[c.role]} · People</div>
-                </Link>
+                  <div className="text-sm text-slate-300">{ROLE_LABELS[c.role]}</div>
+                </div>
+                <div className="mt-2 flex gap-2 px-3 pb-3">
+                  <Link href={`/courses/${c.courseId}/chat`} className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-[var(--sky)] font-semibold text-[var(--navy-deep)]">
+                    Crew Chat
+                  </Link>
+                  <Link href={`/courses/${c.courseId}/people`} className="flex min-h-11 flex-1 items-center justify-center rounded-lg border border-white/30">
+                    People
+                  </Link>
+                </div>
               </li>
             ))}
             {me.courses.length === 0 && !me.isStaff && (
