@@ -44,3 +44,12 @@ Any course permission can be granted to one person at one course on top of their
 - On first sign-in, the server calls `link_clerk_user` with the verified phone and email from Clerk. That links the Clerk account to the person record and activates their memberships. Someone who was never added gets no access.
 - The sign-in screen is Spectre's own full-screen design (with a language picker), built on Clerk underneath.
 - Google sign-in for spectre-golf.com staff can be switched on later.
+
+## Setting it up
+
+1. In Clerk, under User & authentication, turn on email and phone verification codes and turn off passwords. Set sign-up mode to Restricted so only people Spectre adds can sign in.
+2. In Supabase, under Authentication > Third-party auth, add Clerk. Run the migration in `supabase/migrations`, then `supabase/first_staff.sql` with your own details.
+3. In Clerk, create yourself as a user with the same email or phone.
+4. Put the Clerk and Supabase keys from `.env.example` in the environment, then sign in at `/sign-in`.
+
+Next step: adding people from inside Spectre, which creates both the Supabase person and the Clerk user so they can sign in straight away.

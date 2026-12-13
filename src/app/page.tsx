@@ -1,101 +1,41 @@
-import Image from "next/image";
+import { SignOutButton } from "@clerk/nextjs";
+import { getMe } from "@/lib/people";
+import { ROLE_LABELS } from "@/lib/access";
 
-export default function Home() {
+export default async function Home() {
+  const me = await getMe();
+
   return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-8 row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-semibold">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
-
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:min-w-44"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-6 flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+    <main className="mx-auto flex min-h-dvh max-w-xl flex-col px-6 py-10">
+      <div className="font-[family-name:var(--font-inter-tight)] text-xl font-bold tracking-wide">SPECTRE</div>
+      {me ? (
+        <>
+          <h1 className="mt-8 font-[family-name:var(--font-inter-tight)] text-3xl font-semibold">
+            Welcome, {me.fullName.split(" ")[0]}
+          </h1>
+          {me.isStaff && <p className="mt-1 text-sky-200">Spectre staff</p>}
+          <ul className="mt-6 space-y-3">
+            {me.courses.map((c) => (
+              <li key={c.courseId} className="rounded-xl bg-[var(--navy-deep)] px-4 py-3">
+                <div className="font-semibold">{c.courseName}</div>
+                <div className="text-sm text-slate-300">{ROLE_LABELS[c.role]}</div>
+              </li>
+            ))}
+            {me.courses.length === 0 && !me.isStaff && (
+              <li className="text-slate-300">You haven&apos;t been added to a course yet.</li>
+            )}
+          </ul>
+        </>
+      ) : (
+        <p className="mt-8 text-slate-200">
+          You&apos;re signed in, but you haven&apos;t been added to Spectre. Ask your superintendent to add you.
+        </p>
+      )}
+      <div className="mt-auto pt-10">
+        <SignOutButton>
+          <button className="min-h-11 rounded-xl border border-white/30 px-4">Sign out</button>
+        </SignOutButton>
+      </div>
+    </main>
   );
 }
