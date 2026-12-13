@@ -48,12 +48,14 @@ export function SectionCards({
   notInUse,
   initial,
   toolbar,
+  tiles,
 }: {
   attention: Attention[];
   cards: SectionCard[];
   notInUse?: string;
   initial?: string;
   toolbar?: React.ReactNode; // shown above the cards (e.g. a view toggle)
+  tiles?: { label: string; n: string | number; tone?: Tone; section: string }[]; // count tiles over the section
 }) {
   const [open, setOpen] = useState<string | null>(initial ?? null);
   const [showEmpty, setShowEmpty] = useState(false);
@@ -75,6 +77,23 @@ export function SectionCards({
 
   return (
     <div className="flex flex-col gap-4">
+      {tiles && tiles.length > 0 && (
+        <section aria-label="At a glance" className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(150px,170px))]">
+          {tiles.map((t) => (
+            <button
+              key={t.label}
+              type="button"
+              className="tile"
+              aria-pressed={card?.id === t.section && !!open}
+              onClick={() => setOpen(t.section)}
+            >
+              <span className="lbl">{t.label}</span>
+              <span className={`mono text-[26px] font-medium leading-tight ${t.tone ? `tone-${t.tone}` : ""}`}>{t.n}</span>
+            </button>
+          ))}
+        </section>
+      )}
+
       {attention.length > 0 && (
         <section aria-label="Needs attention" className="flex flex-col gap-2">
           <span className="lbl">Needs attention · {attention.length}</span>
