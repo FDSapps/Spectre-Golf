@@ -41,22 +41,35 @@ export default async function ClientsPage({
   const view = rawView === "clients" ? "clients" : "courses";
 
   const db = await supabaseForUser();
-  const [{ data: clientRows }, { data: courseRows }, { data: memberRows }] =
-    await Promise.all([
-      db.from("organizations").select("id, name, created_at").order("name"),
-      db
-        .from("courses")
-        .select(
-          "id, name, country, holes, timezone, organization_id, created_at",
-        )
-        .order("name"),
-      db
-        .from("course_members")
-        .select(
-          "course_id, role, status, person:people!course_members_person_id_fkey(full_name)",
-        )
-        .neq("status", "deactivated"),
-    ]);
+  const [
+    { data: clientRows },
+    { data: courseRows },
+    { data: memberRows },
+    { data: fileRows },
+  ] = await Promise.all([
+    db.from("organizations").select("id, name, created_at").order("name"),
+    db
+      .from("courses")
+      .select("id, name, country, holes, timezone, organization_id, created_at")
+      .order("name"),
+    db
+      .from("course_members")
+      .select(
+        "course_id, role, status, person:people!course_members_person_id_fkey(full_name)",
+      )
+      .neq("status", "deactivated"),
+    db
+      .from("course_files")
+      .select("course_id, source")
+      .neq("status", "uploading"),
+  ]);
+  const sourcesOf = (courseId: string) => [
+    ...new Set(
+      (fileRows ?? [])
+        .filter((f) => f.course_id === courseId)
+        .map((f) => f.source as string),
+    ),
+  ];
   const clients = (clientRows ?? []) as Client[];
   const courses = (courseRows ?? []) as Course[];
   const members = (memberRows ?? []) as unknown as Member[];
@@ -69,7 +82,15 @@ export default async function ClientsPage({
   const cards: SectionCard[] =
     view === "courses"
       ? [
-          ...courses.map((c) => courseCard(c, clientOf(c), membersOf(c.id))),
+          ...courses.map((c) =>
+            courseCard(
+              c,
+              clientOf(c),
+              membersOf(c.id),
+              undefined,
+              sourcesOf(c.id),
+            ),
+          ),
           {
             id: "add",
             variant: "add",
