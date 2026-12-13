@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getMe, staffView } from "@/lib/people";
 import { supabaseAdmin } from "@/lib/supabase";
+import { getCourseAccess } from "@/lib/shell";
 import {
   inChat,
   managesChannels,
@@ -88,6 +89,11 @@ export default async function ChatPage({
         apiKey={process.env.NEXT_PUBLIC_STREAM_API_KEY!}
         courseId={courseId}
         courseName={courseName}
+        courseHref={
+          (await getCourseAccess(me, courseId))?.overview
+            ? `/courses/${courseId}`
+            : undefined
+        }
         me={{
           id: me.personId,
           name: me.fullName,
