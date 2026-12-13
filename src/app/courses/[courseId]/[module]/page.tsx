@@ -7,9 +7,15 @@ import {
   type Attention,
   type SectionCard,
 } from "@/components/SectionCards";
-import { WeatherHistory } from "@/components/WeatherHistory";
+import {
+  BalanceTable,
+  HistoryTable,
+  OutlookTable,
+  TodayTable,
+  WxTable,
+} from "@/components/WeatherTables";
 import { supabaseAdmin } from "@/lib/supabase";
-import { unitsFor, weatherHistory } from "@/lib/weather";
+import { unitsFor, weatherData, type WeatherData } from "@/lib/weather";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +46,7 @@ export default async function ModulePage({
           : "/",
     );
 
-  const cards: SectionCard[] = mod.cards.map((c, i) => ({
+  let cards: SectionCard[] = mod.cards.map((c, i) => ({
     id: String(i + 1),
     title: c.title,
     pill: { label: "No data yet", tone: "wait" },
@@ -57,11 +63,9 @@ export default async function ModulePage({
     ],
   }));
 
-  // Weather: a full daily history card, above Rain and ET balance.
-  if (mod.key === "weather") {
-    const at = cards.findIndex((c) => c.title === "Rain and ET balance");
-    cards.splice(at < 0 ? cards.length : at, 0, await historyCard(courseId));
-  }
+  // Weather: every card shows the same kind of table (a line per hour, day
+  // or week), plus a full history card above Rain and ET balance.
+  if (mod.key === "weather") cards = await weatherCards(courseId);
 
   const attention: Attention[] = [
     {
@@ -83,51 +87,138 @@ export default async function ModulePage({
   );
 }
 
-async function historyCard(courseId: string): Promise<SectionCard> {
+const STATION_CARDS: { title: string; cols: string[] }[] = [
+  {
+    title: "Leaf wetness",
+    cols: ["Night", "Wet from", "Dried at", "Hours wet", "Dew point"],
+  },
+  {
+    title: "Disease weather",
+    cols: ["Day", "Dollar spot", "Brown patch", "Pythium", "Model"],
+  },
+  {
+    title: "Lightning and frost",
+    cols: [
+      "Day",
+      "Lightning within 10 mi",
+      "Frost risk",
+      "Heat stress",
+      "Alerts",
+    ],
+  },
+];
+
+async function weatherCards(courseId: string): Promise<SectionCard[]> {
   const { data: c } = await supabaseAdmin()
     .from("courses")
     .select("latitude, longitude, timezone, country")
     .eq("id", courseId)
     .maybeSingle();
-  const base: SectionCard = {
-    id: "history",
-    title: "Weather history",
-    pill: { label: "Last 12 months", tone: "ok" },
-    facts: [],
-    more: "By week ›",
-    groups: [],
-  };
+  const units = unitsFor(c?.country ?? null);
+  let wx: WeatherData | null = null;
+  let problem: string | null = null;
   if (c?.latitude == null || c?.longitude == null)
-    return {
-      ...base,
-      pill: { label: "Needs map location", tone: "wait" },
-      note: "Add the course's coordinates in Course details to see its weather history.",
+    problem =
+      "Add the course's coordinates in Course details to see its weather.";
+  else
+    try {
+      wx = await weatherData({
+        lat: c.latitude,
+        lng: c.longitude,
+        timezone: c.timezone || "UTC",
+        units,
+      });
+    } catch (e) {
+      console.error("weather", e);
+      problem =
+        "The weather service didn't answer. Try again in a few minutes.";
+    }
+
+  const card = (
+    id: string,
+    title: string,
+    pill: SectionCard["pill"],
+    extra: React.ReactNode,
+  ): SectionCard => ({
+    id,
+    title,
+    pill:
+      problem && !id.startsWith("st-")
+        ? { label: "Unavailable", tone: "wait" }
+        : pill,
+    facts: [],
+    groups: [],
+    note: id.startsWith("st-")
+      ? undefined
+      : (problem ??
+        "Modelled weather for the course's location, until its own weather station is connected."),
+    actions:
+      problem && c?.latitude == null && !id.startsWith("st-")
+        ? [
+            {
+              label: "Course details",
+              href: `/courses/${courseId}?section=details&edit=1`,
+            },
+          ]
+        : undefined,
+    extra: problem && !id.startsWith("st-") ? undefined : extra,
+  });
+
+  const now = wx?.today.filter((h) => !h.forecast).at(-1);
+  const week = wx?.weeks[0];
+  const dp = units === "us" ? 2 : 1;
+  const bal = week ? week.rain - week.et : 0;
+  const rainUnit = units === "us" ? "in" : "mm";
+
+  return [
+    card(
+      "today",
+      "Today",
+      now?.temp != null
+        ? { label: `${now.temp}° now`, tone: "acc" }
+        : { label: "Today", tone: "acc" },
+      wx && <TodayTable key="today" hours={wx.today} units={units} />,
+    ),
+    card(
+      "outlook",
+      "5-day outlook",
+      { label: "Next 5 days", tone: "acc" },
+      wx && <OutlookTable key="outlook" days={wx.outlook} units={units} />,
+    ),
+    card(
+      "history",
+      "Weather history",
+      { label: "Last 12 months", tone: "ok" },
+      wx && <HistoryTable key="history" weeks={wx.weeks} units={units} />,
+    ),
+    card(
+      "balance",
+      "Rain and ET balance",
+      week
+        ? {
+            label: `This week ${bal >= 0 ? "+" : "−"}${Math.abs(bal).toFixed(dp)} ${rainUnit}`,
+            tone: bal >= 0 ? "ok" : "warn",
+          }
+        : { label: "No data yet", tone: "wait" },
+      wx && <BalanceTable key="balance" weeks={wx.weeks} units={units} />,
+    ),
+    ...STATION_CARDS.map((s, i) => ({
+      ...card(
+        `st-${i}`,
+        s.title,
+        { label: "Needs weather station", tone: "wait" },
+        <WxTable
+          key={s.title}
+          cols={s.cols}
+          empty="Fills in once the course's on-site weather station is connected."
+        />,
+      ),
       actions: [
         {
-          label: "Course details",
-          href: `/courses/${courseId}?section=details&edit=1`,
+          label: "See data sources",
+          href: `/courses/${courseId}?section=data`,
         },
       ],
-    };
-  const units = unitsFor(c.country);
-  try {
-    const weeks = await weatherHistory({
-      lat: c.latitude,
-      lng: c.longitude,
-      timezone: c.timezone || "UTC",
-      units,
-    });
-    return {
-      ...base,
-      note: "Modelled weather for the course's location. Fog is reported or likely (near-saturated air, light wind). Hail shows only when storms with hail are reported. An on-site station will replace this once connected.",
-      extra: <WeatherHistory key="wx" weeks={weeks} units={units} />,
-    };
-  } catch (e) {
-    console.error("weather history", e);
-    return {
-      ...base,
-      pill: { label: "Unavailable", tone: "warn" },
-      note: "The weather service didn't answer. Try again in a few minutes.",
-    };
-  }
+    })),
+  ];
 }

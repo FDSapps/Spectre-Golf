@@ -116,15 +116,33 @@ async function pull(url: string, wantInches: boolean): Promise<Hourly | null> {
   return h;
 }
 
-// The last `days` days up to yesterday-or-today, grouped into ISO weeks,
-// newest first.
-export async function weatherHistory(opts: {
+export type WeatherHour = {
+  time: string; // "3 PM"
+  forecast: boolean; // later today: forecast, not yet happened
+  temp: number | null;
+  rain: number;
+  gust: number | null;
+  windDir: string | null;
+  hail: boolean;
+  et: number;
+  fog: boolean;
+};
+
+export type WeatherData = {
+  weeks: WeatherWeek[]; // history, newest first
+  today: WeatherHour[]; // every hour of today
+  outlook: WeatherDay[]; // the next 5 days (forecast)
+};
+
+// The last `days` days grouped into ISO weeks (newest first), today hour by
+// hour, and the next five days.
+export async function weatherData(opts: {
   lat: number;
   lng: number;
   timezone: string;
   units: Units;
   days?: number;
-}): Promise<WeatherWeek[]> {
+}): Promise<WeatherData> {
   const { lat, lng, timezone, units } = opts;
   const span = opts.days ?? 365;
   const today = new Date(
@@ -150,7 +168,7 @@ export async function weatherHistory(opts: {
   archiveQ.set("end_date", ymd(archiveEnd));
   const recentQ = new URLSearchParams(q);
   recentQ.set("past_days", "7");
-  recentQ.set("forecast_days", "1");
+  recentQ.set("forecast_days", "6");
 
   const [archive, recent] = await Promise.all([
     pull(
@@ -187,7 +205,6 @@ export async function weatherHistory(opts: {
   for (const h of [archive, recent]) {
     if (!h) continue;
     h.time.forEach((t, i) => {
-      if (t.slice(0, 13) > nowHour.slice(0, 13)) return; // no forecast hours
       if (h.temperature_2m[i] == null && h.precipitation[i] == null) return;
       const row: Row = {
         t,
@@ -208,18 +225,29 @@ export async function weatherHistory(opts: {
     });
   }
 
-  const byDay = new Map<string, Row[]>();
-  for (const r of rows) {
-    const d = r.t.slice(0, 10);
-    if (d < ymd(start)) continue;
-    (byDay.get(d) ?? byDay.set(d, []).get(d)!).push(r);
-  }
+  const isFuture = (r: Row) => r.t.slice(0, 13) > nowHour.slice(0, 13);
+  const todayKey = nowHour.slice(0, 10);
+  const group = (rs: Row[]) => {
+    const m = new Map<string, Row[]>();
+    for (const r of rs) {
+      const d = r.t.slice(0, 10);
+      (m.get(d) ?? m.set(d, []).get(d)!).push(r);
+    }
+    return m;
+  };
+  const byDay = group(
+    rows.filter((r) => !isFuture(r) && r.t.slice(0, 10) >= ymd(start)),
+  );
 
   const wet = units === "us" ? 0.005 : 0.1; // ignore a trace
   const calmWind = units === "us" ? 6 : 10;
   const round = (n: number, dp: number) => Math.round(n * 10 ** dp) / 10 ** dp;
 
-  const days: WeatherDay[] = [...byDay.entries()].map(([date, hs]) => {
+  const isFog = (h: Row) =>
+    h.code === 45 ||
+    h.code === 48 ||
+    (h.rh != null && h.rh >= 97 && (h.wind ?? 99) < calmWind && h.p < wet);
+  const summarize = ([date, hs]: [string, Row[]]): WeatherDay => {
     hs.sort((a, b) => a.t.localeCompare(b.t));
     const withTemp = hs.filter((h) => h.temp != null);
     const hi = withTemp.reduce<Row | null>(
@@ -236,12 +264,7 @@ export async function weatherHistory(opts: {
       .reduce<Row | null>((m, h) => (!m || h.gust! > m.gust! ? h : m), null);
     const hail = hs.filter((h) => h.code === 96 || h.code === 99);
     // Fog: reported fog codes, or near-saturated air with light wind.
-    const fog = hs.filter(
-      (h) =>
-        h.code === 45 ||
-        h.code === 48 ||
-        (h.rh != null && h.rh >= 97 && (h.wind ?? 99) < calmWind && h.p < wet),
-    );
+    const fog = hs.filter(isFog);
     return {
       date,
       high: hi ? Math.round(hi.temp!) : null,
@@ -266,7 +289,8 @@ export async function weatherHistory(opts: {
       fogFrom: fog.length >= 2 ? hourLabel(fog[0].t) : null,
       fogTo: fog.length >= 2 ? hourLabel(fog[fog.length - 1].t) : null,
     };
-  });
+  };
+  const days = [...byDay.entries()].map(summarize);
 
   const weeks = new Map<string, WeatherWeek>();
   for (const d of days.sort((a, b) => b.date.localeCompare(a.date))) {
@@ -301,9 +325,33 @@ export async function weatherHistory(opts: {
     if (d.fogFrom) w.fogDays++;
   }
   const dp = units === "us" ? 2 : 1;
-  return [...weeks.values()].map((w) => ({
-    ...w,
-    rain: round(w.rain, dp),
-    et: round(w.et, dp),
-  }));
+  const todayHours: WeatherHour[] = rows
+    .filter((r) => r.t.slice(0, 10) === todayKey)
+    .sort((a, b) => a.t.localeCompare(b.t))
+    .map((r) => ({
+      time: hourLabel(r.t),
+      forecast: isFuture(r),
+      temp: r.temp == null ? null : Math.round(r.temp),
+      rain: round(r.p, dp),
+      gust: r.gust == null ? null : Math.round(r.gust),
+      windDir: compass(r.dir),
+      hail: r.code === 96 || r.code === 99,
+      et: round(r.et, dp + 1),
+      fog: isFog(r),
+    }));
+  const outlook = [
+    ...group(rows.filter((r) => r.t.slice(0, 10) > todayKey)).entries(),
+  ]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(0, 5)
+    .map(summarize);
+  return {
+    weeks: [...weeks.values()].map((w) => ({
+      ...w,
+      rain: round(w.rain, dp),
+      et: round(w.et, dp),
+    })),
+    today: todayHours,
+    outlook,
+  };
 }
