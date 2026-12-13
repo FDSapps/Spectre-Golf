@@ -5,8 +5,9 @@ import { useEffect, useState } from "react";
 
 // The ControlPoint record layout Spectre uses for its sections: a "Needs
 // attention" row, summary cards on the left, and the chosen card's detail
-// in a panel on the right (a full-screen sheet on phones). Empty fields are
-// hidden until asked for; sections not in use are listed instead of shown.
+// in a panel on the right (a full-screen sheet on phones). Empty fields show
+// by default (Michael, Dec 13) and can be hidden; sections not in use are
+// listed instead of shown.
 
 export type Tone = "ok" | "warn" | "bad" | "wait" | "acc";
 export type Field = { k: string; v?: string | null; wide?: boolean };
@@ -63,7 +64,7 @@ export function SectionCards({
   const [open, setOpen] = useState<string | null | undefined>(
     initial ?? undefined,
   );
-  const [showEmpty, setShowEmpty] = useState(false);
+  const [showEmpty, setShowEmpty] = useState(true);
   // Desktop shows the first card until one is picked; clicking the selected
   // card again unselects it. Phones show the stack until a card is tapped.
   const card =
