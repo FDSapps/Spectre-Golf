@@ -9,7 +9,6 @@ import {
   type SectionCard,
 } from "@/components/SectionCards";
 import { FileUpload } from "@/components/FileUpload";
-import { InlineEditor } from "@/components/InlineEditor";
 import { IntegrationForm } from "@/components/IntegrationForm";
 import {
   kindLabel,
@@ -56,10 +55,10 @@ export default async function DataPage({
   searchParams,
 }: {
   params: Promise<{ courseId: string }>;
-  searchParams: Promise<{ section?: string }>;
+  searchParams: Promise<{ section?: string; edit?: string }>;
 }) {
   const { courseId } = await params;
-  const { section } = await searchParams;
+  const { section, edit } = await searchParams;
   const me = await getMe();
   if (!me) notFound();
   const access = await getCourseAccess(me, courseId);
@@ -129,47 +128,58 @@ export default async function DataPage({
               v: i.secret_id ? "Saved (encrypted)" : "Not saved yet",
             },
           ];
+    // Edit in place from an "Edit" pill at the top right.
+    const editing = canUpload && edit === "1" && section === `int-${i.id}`;
     return {
       id: `int-${i.id}`,
+      open:
+        canUpload && !editing
+          ? {
+              label: "Edit",
+              href: `/courses/${courseId}/data?section=int-${i.id}&edit=1`,
+            }
+          : undefined,
       title: i.provider,
       subtitle: kindLabel(i.kind),
       pill: STATUS[i.status] ?? STATUS.waiting,
-      facts: [
-        { k: "Type", v: kindLabel(i.kind) },
-        { k: "Collects", v: scheduleLabel(i.schedule) },
-        { k: "Last run", v: i.last_run_at ? date(i.last_run_at) : "Not yet" },
-      ],
+      facts: [],
       more: "Details ›",
-      groups: [
-        {
-          title: "Connection",
-          fields: [{ k: "Brings in", v: sourceLabel(i.source) }, ...details],
-        },
-        {
-          title: "Collecting",
-          fields: [
-            { k: "How often", v: scheduleLabel(i.schedule) },
+      groups: editing
+        ? []
+        : [
             {
-              k: "Last run",
-              v: i.last_run_at ? date(i.last_run_at) : "Not yet",
+              title: "Connection",
+              fields: [
+                { k: "Brings in", v: sourceLabel(i.source) },
+                ...details,
+              ],
             },
-            { k: "Problem", v: i.last_error, wide: true },
-            { k: "Added", v: date(i.created_at) },
+            {
+              title: "Collecting",
+              fields: [
+                { k: "How often", v: scheduleLabel(i.schedule) },
+                {
+                  k: "Last run",
+                  v: i.last_run_at ? date(i.last_run_at) : "Not yet",
+                },
+                { k: "Problem", v: i.last_error, wide: true },
+                { k: "Added", v: date(i.created_at) },
+              ],
+            },
           ],
-        },
-      ],
-      text: i.note ? { title: "Note", body: i.note } : undefined,
+      text: i.note && !editing ? { title: "Note", body: i.note } : undefined,
       extra: canUpload ? (
         <div
           key={i.id}
           className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3"
         >
-          <InlineEditor label="Edit integration">
+          {editing && (
             <IntegrationForm
               action={saveIntegrationAction.bind(null, courseId, i.id)}
               row={i}
+              doneHref={`/courses/${courseId}/data?section=int-${i.id}`}
             />
-          </InlineEditor>
+          )}
           <div className="flex flex-wrap gap-2">
             <form
               action={setIntegrationPausedAction.bind(
@@ -226,16 +236,15 @@ export default async function DataPage({
             tone: "acc",
           }
         : { label: "Nothing yet", tone: "wait" },
-      facts: [
-        { k: "Connection", v: "Files" },
-        { k: "Files", v: mine.length ? String(mine.length) : null },
-        { k: "Last added", v: mine[0] ? date(mine[0].uploaded_at) : null },
-      ],
+      facts: [],
       more: "Files ›",
       groups: [
         {
           title: "How it connects",
-          fields: [{ k: "Today", v: s.connection, wide: true }],
+          fields: [
+            { k: "Today", v: s.connection, wide: true },
+            { k: "Last added", v: mine[0] ? date(mine[0].uploaded_at) : null },
+          ],
         },
       ],
       chips: [{ title: "Fills in", items: s.feeds }],

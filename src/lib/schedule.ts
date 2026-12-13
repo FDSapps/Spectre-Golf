@@ -146,12 +146,8 @@ export function cleanSchedule(raw: unknown, year: number): ProgramSchedule {
 
 // ---- Starter program ----
 
-const WARM = /bermuda|zoysia|paspalum|st\.? ?augustine|kikuyu|centipede/i;
-
+// Warm or cool season, from the course's grasses (turf_grasses.season).
 export type Climate = "warm" | "cool";
-export function climateFor(turfTypes: string[]): Climate {
-  return turfTypes.some((t) => WARM.test(t)) ? "warm" : "cool";
-}
 
 type Template = {
   name: string;

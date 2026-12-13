@@ -10,7 +10,17 @@ import {
 import { isValidTimeZone } from "@/lib/timezones";
 import type { Attention, SectionCard } from "@/components/SectionCards";
 import { SOURCES } from "@/lib/data-sources";
-import { TURF_FEATURES, seasonLabel, turfFor, type TurfRow } from "@/lib/turf";
+import {
+  TURF_FEATURES,
+  featureLabel,
+  grassName,
+  groupExceptions,
+  holesLabel,
+  overseedLabel,
+  seasonLabel,
+  type Grass,
+  type TurfRow,
+} from "@/lib/turf";
 
 export type CourseFacts = {
   id: string;
@@ -22,6 +32,7 @@ export type CourseFacts = {
   createdAt: string;
   openMonths: number[] | null;
   turf: TurfRow[];
+  grasses: Grass[];
   address: string | null;
   access: "public" | "private";
   latitude: number | null;
@@ -188,21 +199,24 @@ export function courseSections(
       pill: opts.chatOn
         ? { label: "On", tone: "ok" }
         : { label: "Not switched on", tone: "wait" },
-      facts: [
-        {
-          k: "In chat",
-          v: `${inChat.length} ${inChat.length === 1 ? "person" : "people"}`,
-        },
-        { k: "Channels", v: "All crew, plus teams" },
-        {
-          k: "Languages",
-          v:
-            [...new Set(current.map((m) => m.language))].length +
-            " · translated for each person",
-        },
-      ],
+      facts: [],
       more: "Who's in chat ›",
       groups: [
+        {
+          title: "Crew Chat",
+          fields: [
+            {
+              k: "In chat",
+              v: `${inChat.length} ${inChat.length === 1 ? "person" : "people"}`,
+            },
+            {
+              k: "Languages",
+              v:
+                [...new Set(current.map((m) => m.language))].length +
+                " · translated for each person",
+            },
+          ],
+        },
         {
           title: "How it works",
           fields: [
@@ -233,13 +247,17 @@ export function courseSections(
       id: "data",
       title: "Integrations",
       pill: { label: "None connected", tone: "wait" },
-      facts: [
-        { k: "Connected", v: `0 of ${DATA_SOURCES.length}` },
-        { k: "Last update", v: null },
-        { k: "Next", v: "Connections are the next build step" },
-      ],
+      facts: [],
       more: "Sources ›",
-      groups: [],
+      groups: [
+        {
+          title: "Connections",
+          fields: [
+            { k: "Connected", v: `0 of ${DATA_SOURCES.length}` },
+            { k: "Last update", v: null },
+          ],
+        },
+      ],
       tables: [
         {
           title: "Day-one sources",
@@ -257,47 +275,48 @@ export function courseSections(
   return { attention, cards };
 }
 
-// Grass types: course-wide per feature, and a hole-by-hole table once any
-// hole differs.
+// Grass per area on every hole, any seasonal overseed, and the holes that
+// differ (partial renovations).
 function turfCard(course: CourseFacts): SectionCard {
-  const defaults = TURF_FEATURES.map((f) => ({
-    k: f.label,
-    v: turfFor(course.turf, 0, f.key),
+  const g = course.grasses;
+  const base = TURF_FEATURES.map((f) => ({
+    f,
+    r: course.turf.find((r) => r.hole === 0 && r.feature === f.key),
   }));
-  const set = defaults.filter((d) => d.v).length;
+  const set = base.filter((b) => b.r).length;
   const holes = course.holes ?? 18;
-  const differs = course.turf.some((r) => r.hole > 0);
+  const exceptions = groupExceptions(
+    course.turf.filter((r) => r.hole <= holes),
+  );
   return {
     id: "turf",
     title: "Turf",
     pill: set
-      ? { label: differs ? "By hole" : "Set", tone: "ok" }
+      ? { label: exceptions.length ? "By hole" : "Set", tone: "ok" }
       : { label: "Not set", tone: "wait" },
-    facts: defaults.filter((d) => ["Fairway", "Green"].includes(d.k)),
-    groups: [{ title: "Every hole", fields: defaults }],
-    tables: differs
-      ? [
-          {
-            title: "Holes that differ",
-            head: ["Hole", ...TURF_FEATURES.map((f) => f.label)],
-            rows: [
-              ...new Set(
-                course.turf
-                  .filter((r) => r.hole > 0 && r.hole <= holes)
-                  .map((r) => r.hole),
-              ),
-            ]
-              .sort((a, b) => a - b)
-              .map((h) => [
-                String(h),
-                ...TURF_FEATURES.map(
-                  (f) =>
-                    course.turf.find((r) => r.hole === h && r.feature === f.key)
-                      ?.turf_type ?? "Same",
-                ),
-              ]),
-          },
-        ]
-      : [],
+    facts: [],
+    groups: [],
+    tables: [
+      {
+        title: "Every hole",
+        head: ["Area", "Grass", "Overseed"],
+        rows: base.map(({ f, r }) => [
+          f.label,
+          grassName(g, r?.grass ?? null) ?? "—",
+          (r && overseedLabel(g, r)) ?? "—",
+        ]),
+      },
+      {
+        title: "Holes that differ",
+        head: ["Holes", "Area", "Grass", "Overseed"],
+        rows: exceptions.map((e) => [
+          holesLabel(e.holes),
+          featureLabel(e.feature),
+          grassName(g, e.grass) ?? "—",
+          overseedLabel(g, e) ?? "—",
+        ]),
+        empty: "None. Every hole matches the grass above.",
+      },
+    ],
   };
 }
