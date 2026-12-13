@@ -619,3 +619,17 @@ button.switch {
 .open-pill:hover span {
   transform: translateX(2px);
 }
+
+/* Hole numbers on the course drawing. */
+.leaflet-tooltip.hole-label {
+  background: #0f1f3a;
+  color: #fff;
+  border: 0;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font: 600 11px/16px var(--font-mono, ui-monospace, monospace);
+  box-shadow: none;
+}
+.leaflet-tooltip.hole-label::before {
+  display: none;
+}

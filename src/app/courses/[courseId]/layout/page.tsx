@@ -3,6 +3,7 @@ import { getMe } from "@/lib/people";
 import { getCourseAccess } from "@/lib/shell";
 import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
 import { LayoutMap, type MapLayer } from "@/components/LayoutMap";
+import type { CourseFeature } from "@/lib/course-features";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +72,13 @@ export default async function LayoutPage({
     .select("latitude, longitude")
     .eq("id", courseId)
     .maybeSingle();
+  const { data: featureRows } = await db
+    .from("course_features")
+    .select("id, kind, hole, name, geom, area_m2, source")
+    .eq("course_id", courseId)
+    .limit(5000);
+  const features = (featureRows ?? []) as CourseFeature[];
+
   const center =
     course?.latitude != null && course?.longitude != null
       ? { lat: course.latitude, lng: course.longitude }
@@ -81,12 +89,16 @@ export default async function LayoutPage({
       <div className="mb-4">
         <h1 className="text-[22px] font-bold">Layout</h1>
         <p className="text-[var(--ink-3)]">
-          The course on a map, with layers for irrigation, sensors and drainage
-          as their data comes in.
+          The course on a map: its drawing (greens, fairways, tees, bunkers,
+          water) and layers for irrigation, sensors and drainage as their data
+          comes in.
         </p>
       </div>
       <LayoutMap
+        courseId={courseId}
         center={center}
+        features={features}
+        canEdit={access.settings}
         layers={LAYERS}
         settingsHref={
           access.settings ? `/courses/${courseId}?section=details&edit=1` : null

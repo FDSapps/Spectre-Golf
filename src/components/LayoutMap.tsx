@@ -1,18 +1,39 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import type * as Leaflet from "leaflet";
+import type { Feature } from "geojson";
 import "leaflet/dist/leaflet.css";
+import "@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css";
+import {
+  acres,
+  FEATURE_KINDS,
+  geojsonToFeatures,
+  kindInfo,
+  shapeArea,
+  type CourseFeature,
+  type FeatureKind,
+  type Shape,
+} from "@/lib/course-features";
+import {
+  clearDrawingAction,
+  deleteFeatureAction,
+  importFileAction,
+  importOsmAction,
+  saveFeatureAction,
+} from "@/app/courses/[courseId]/layout/actions";
 
-type Base = "satellite" | "map";
+type Base = "satellite" | "map" | "drawing";
 const BASES: Record<
   Base,
-  { label: string; url: string; options: import("leaflet").TileLayerOptions }
+  { label: string; url?: string; options?: Leaflet.TileLayerOptions }
 > = {
   satellite: {
     label: "Satellite",
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     options: {
-      maxZoom: 20,
+      maxZoom: 21,
       maxNativeZoom: 19,
       attribution: "Imagery © Esri, Maxar, Earthstar Geographics",
     },
@@ -22,11 +43,13 @@ const BASES: Record<
     label: "Map",
     url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
     options: {
-      maxZoom: 20,
+      maxZoom: 21,
       maxNativeZoom: 19,
       attribution: "© OpenStreetMap contributors",
     },
   },
+  // Only Spectre's own drawing of the course, on a plain background.
+  drawing: { label: "Drawing" },
 };
 
 export type MapLayer = {
@@ -37,101 +60,338 @@ export type MapLayer = {
   source: string;
 };
 
-// Course Layout: layer cards on the left (each can be shown or hidden), a
-// satellite map on the right. Layers draw once their data is connected.
+const SOURCE_LABEL = {
+  osm: "OpenStreetMap",
+  drawn: "Drawn in Spectre",
+  import: "Imported file",
+} as const;
+
+const fmtAcres = (m2: number) => {
+  const a = acres(m2);
+  return a >= 10 ? a.toFixed(1) : a.toFixed(2);
+};
+
+type Pending = { geom: Shape; layer: Leaflet.Layer };
+
+// Course Layout: layer cards on the left (each can be shown or hidden), the
+// map on the right. The course drawing (greens, fairways, tees, bunkers,
+// water) is pulled from OpenStreetMap, imported from a file, or drawn here.
 export function LayoutMap({
+  courseId,
   center,
   layers,
+  features,
+  canEdit,
   settingsHref,
 }: {
+  courseId: string;
   center: { lat: number; lng: number } | null;
   layers: MapLayer[];
+  features: CourseFeature[];
+  canEdit: boolean;
   settingsHref: string | null;
 }) {
-  const [shown, setShown] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(layers.map((l) => [l.id, true])),
-  );
+  const router = useRouter();
+  const [shown, setShown] = useState<Record<string, boolean>>(() => ({
+    course: true,
+    ...Object.fromEntries(layers.map((l) => [l.id, true])),
+  }));
   const [open, setOpen] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
   const [base, setBase] = useState<Base>("satellite");
   const [ready, setReady] = useState(0); // bumps once the map exists
-  const mapRef = useRef<import("leaflet").Map | null>(null);
-  const tilesRef = useRef<import("leaflet").TileLayer | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
 
+  const box = useRef<HTMLDivElement>(null);
+  const LRef = useRef<typeof Leaflet | null>(null);
+  const mapRef = useRef<Leaflet.Map | null>(null);
+  const tilesRef = useRef<Leaflet.TileLayer | null>(null);
+  const shapesRef = useRef<Leaflet.GeoJSON | null>(null);
+  const layerById = useRef(new Map<string, Leaflet.Path>());
+  const fitted = useRef(false);
+
+  const selected = features.find((f) => f.id === selectedId) ?? null;
+  const totals = useMemo(() => {
+    const t = new Map<FeatureKind, { n: number; m2: number }>();
+    for (const f of features) {
+      const cur = t.get(f.kind) ?? { n: 0, m2: 0 };
+      cur.n += 1;
+      cur.m2 += Number(f.area_m2 ?? 0);
+      t.set(f.kind, cur);
+    }
+    return FEATURE_KINDS.filter((k) => t.has(k.key)).map((k) => ({
+      ...k,
+      ...t.get(k.key)!,
+    }));
+  }, [features]);
+
+  // Create the map once a location is known.
   useEffect(() => {
     if (!center || !box.current) return;
-    let map: import("leaflet").Map | null = null;
+    let map: Leaflet.Map | null = null;
     let cancelled = false;
-    import("leaflet").then((L) => {
+    (async () => {
+      const L = (await import("leaflet")).default;
+      await import("@geoman-io/leaflet-geoman-free");
       if (cancelled || !box.current) return;
-      map = L.map(box.current, { zoomControl: true }).setView(
+      LRef.current = L;
+      map = L.map(box.current, { zoomControl: true, maxZoom: 21 }).setView(
         [center.lat, center.lng],
         16,
       );
+      map.pm.setGlobalOptions({
+        snappable: true,
+        allowSelfIntersection: false,
+      });
       mapRef.current = map;
       setReady((n) => n + 1);
-    });
+    })();
     return () => {
       cancelled = true;
       map?.remove();
       mapRef.current = null;
       tilesRef.current = null;
+      shapesRef.current = null;
+      fitted.current = false;
     };
   }, [center]);
 
-  // Swap the background between satellite photos and a drawn street map.
+  // Background: satellite photos, a street map, or nothing (drawing only).
+  useEffect(() => {
+    const map = mapRef.current;
+    const L = LRef.current;
+    if (!map || !L) return;
+    tilesRef.current?.remove();
+    tilesRef.current = null;
+    const b = BASES[base];
+    if (b.url) tilesRef.current = L.tileLayer(b.url, b.options).addTo(map);
+    map.getContainer().style.background = base === "drawing" ? "#f3f5f0" : "";
+  }, [base, ready]);
+
+  // The course drawing.
+  useEffect(() => {
+    const map = mapRef.current;
+    const L = LRef.current;
+    if (!map || !L) return;
+    shapesRef.current?.remove();
+    layerById.current.clear();
+    if (!shown.course || !features.length) return;
+    const labelled = new Set<number>();
+    const group = L.geoJSON(undefined, {
+      style: (feat) => {
+        const k = kindInfo(feat?.properties?.kind);
+        const sel = feat?.properties?.id === selectedId;
+        return {
+          color: sel ? "#0f1f3a" : k.line,
+          weight: sel ? 3 : 1.5,
+          fillColor: k.fill,
+          fillOpacity: base === "drawing" ? 0.95 : 0.6,
+        };
+      },
+    });
+    // Smaller shapes on top, so a green isn't hidden under its fairway.
+    const order = [...features].sort(
+      (a, b) => Number(b.area_m2 ?? 0) - Number(a.area_m2 ?? 0),
+    );
+    for (const f of order) {
+      const feat: Feature<Shape> = {
+        type: "Feature",
+        properties: { id: f.id, kind: f.kind, hole: f.hole },
+        geometry: f.geom,
+      };
+      group.addData(feat);
+    }
+    group.eachLayer((lyr) => {
+      const path = lyr as Leaflet.Path & {
+        feature?: {
+          properties: { id: string; kind: string; hole: number | null };
+        };
+      };
+      const p = path.feature?.properties;
+      if (!p) return;
+      layerById.current.set(p.id, path);
+      path.on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        if (pending || drawing) return;
+        setSelectedId((cur) => (cur === p.id ? null : p.id));
+        setOpen("course");
+      });
+      // Hole numbers on each hole's green.
+      if (p.kind === "green" && p.hole && !labelled.has(p.hole)) {
+        labelled.add(p.hole);
+        path.bindTooltip(String(p.hole), {
+          permanent: true,
+          direction: "center",
+          className: "hole-label",
+        });
+      }
+    });
+    group.addTo(map);
+    shapesRef.current = group;
+    if (!fitted.current) {
+      fitted.current = true;
+      const bounds = group.getBounds();
+      if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] });
+    }
+  }, [features, shown.course, selectedId, base, ready, pending, drawing]);
+
+  // Finished drawing a new shape: ask what it is.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    import("leaflet").then((L) => {
-      if (mapRef.current !== map) return;
-      tilesRef.current?.remove();
-      const b = BASES[base];
-      tilesRef.current = L.tileLayer(b.url, b.options).addTo(map);
-    });
-  }, [base, ready]);
+    const onCreate = (e: { layer: Leaflet.Layer }) => {
+      const geo = (e.layer as Leaflet.Polygon).toGeoJSON().geometry as Shape;
+      setDrawing(false);
+      setPending({ geom: geo, layer: e.layer });
+      setSelectedId(null);
+      setOpen("course");
+    };
+    map.on("pm:create", onCreate);
+    return () => {
+      map.off("pm:create", onCreate);
+    };
+  }, [ready]);
 
-  const selected = layers.find((l) => l.id === open);
+  const run = useCallback(
+    async (fn: () => Promise<string | void>) => {
+      setBusy(true);
+      setMsg(null);
+      try {
+        const text = await fn();
+        if (text) setMsg({ text });
+        router.refresh();
+      } catch (e) {
+        setMsg({ text: (e as Error).message, bad: true });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [router],
+  );
+
+  const startDraw = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    setSelectedId(null);
+    setDrawing(true);
+    map.pm.enableDraw("Polygon", { finishOn: "dblclick" });
+  };
+  const cancelDraw = () => {
+    mapRef.current?.pm.disableDraw();
+    setDrawing(false);
+    pending?.layer.remove();
+    setPending(null);
+  };
+
+  const startEdit = () => {
+    if (!selected) return;
+    const path = layerById.current.get(selected.id) as
+      | (Leaflet.Polygon & { pm: { enable: (o?: object) => void } })
+      | undefined;
+    path?.pm.enable({ allowSelfIntersection: false });
+    setEditing(true);
+  };
+  const stopEdit = () => {
+    if (!selected) return;
+    const path = layerById.current.get(selected.id) as
+      | (Leaflet.Polygon & { pm: { disable: () => void } })
+      | undefined;
+    path?.pm.disable();
+    setEditing(false);
+  };
+  const editedShape = (): Shape | null => {
+    if (!selected) return null;
+    const path = layerById.current.get(selected.id) as
+      | Leaflet.Polygon
+      | undefined;
+    return (path?.toGeoJSON().geometry as Shape) ?? null;
+  };
+
+  const onFile = async (file: File) => {
+    await run(async () => {
+      const name = file.name.toLowerCase();
+      let data: unknown;
+      if (name.endsWith(".zip")) {
+        const shp = (await import("shpjs")).default;
+        data = await shp(await file.arrayBuffer());
+      } else if (name.endsWith(".kml")) {
+        const { kml } = await import("@tmcw/togeojson");
+        data = kml(
+          new DOMParser().parseFromString(await file.text(), "text/xml"),
+        );
+      } else {
+        data = JSON.parse(await file.text());
+      }
+      const found = geojsonToFeatures(data).map((f) => ({
+        ...f,
+        geom: roundShape(f.geom),
+      }));
+      if (!found.length)
+        throw new Error(
+          "No outlines found. Use a zipped shapefile (with its .prj), GeoJSON or KML with areas (polygons).",
+        );
+      const { count } = await importFileAction(courseId, found);
+      fitted.current = false;
+      const unknown = found.filter((f) => f.kind === "other").length;
+      return `${count} outlines imported.${unknown ? ` ${unknown} couldn't be identified: click each one to set what it is.` : ""}`;
+    });
+  };
+
+  const layerCard = (l: MapLayer) => {
+    const on = open === l.id;
+    return (
+      <div key={l.id} className="sec-item" data-on={on}>
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 flex-col text-left"
+          onClick={() => setOpen(on ? null : l.id)}
+        >
+          <span className="flex items-center gap-2 font-semibold">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ background: l.color }}
+            />
+            {l.title}
+          </span>
+          <span className="sec-item-sub text-[12.5px]">
+            {l.count ? `${l.count} on the map` : "No data yet"}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={shown[l.id]}
+          aria-label={`Show ${l.title}`}
+          className="switch scale-90"
+          onClick={() => setShown((s) => ({ ...s, [l.id]: !s[l.id] }))}
+        />
+      </div>
+    );
+  };
+
+  const selectedLayer = layers.find((l) => l.id === open);
+  const totalM2 = features.reduce((s, f) => s + Number(f.area_m2 ?? 0), 0);
 
   return (
     <div className="card flex min-h-[640px] flex-col overflow-hidden md:flex-row">
       <div className="flex w-full shrink-0 flex-col gap-2 border-[var(--hair)] p-3 md:w-[300px] md:border-r">
         <span className="lbl px-1">Layers</span>
-        {layers.map((l) => {
-          const on = open === l.id;
-          return (
-            <div key={l.id} className="sec-item" data-on={on}>
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 flex-col text-left"
-                onClick={() => setOpen(on ? null : l.id)}
-              >
-                <span className="flex items-center gap-2 font-semibold">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ background: l.color }}
-                  />
-                  {l.title}
-                </span>
-                <span className="sec-item-sub text-[12.5px]">
-                  {l.count ? `${l.count} on the map` : "No data yet"}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={shown[l.id]}
-                aria-label={`Show ${l.title}`}
-                className="switch scale-90"
-                onClick={() => setShown((s) => ({ ...s, [l.id]: !s[l.id] }))}
-              />
-            </div>
-          );
+        {layerCard({
+          id: "course",
+          title: "Course drawing",
+          color: "#5cbf5c",
+          count: features.length,
+          source: "",
         })}
+        {layers.map(layerCard)}
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative min-h-[420px] flex-1 bg-[#dfe5eb]">
+        <div className="relative min-h-[460px] flex-1 bg-[#dfe5eb]">
           {center ? (
             <>
               <div ref={box} className="absolute inset-0" />
@@ -152,6 +412,14 @@ export function LayoutMap({
                   </button>
                 ))}
               </div>
+              {drawing && (
+                <div className="absolute left-1/2 top-3 z-[500] -translate-x-1/2 rounded-full bg-[#0f1f3a] px-4 py-2 text-[12.5px] text-white shadow">
+                  Click around the outline. Double-click to finish.{" "}
+                  <button className="ml-2 underline" onClick={cancelDraw}>
+                    Cancel
+                  </button>
+                </div>
+              )}
             </>
           ) : (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center text-[var(--ink-2)]">
@@ -172,22 +440,335 @@ export function LayoutMap({
             </div>
           )}
         </div>
-        {selected && (
+
+        {open === "course" && (
+          <div className="flex flex-col gap-3 border-t border-[var(--hair)] p-4">
+            {pending ? (
+              <FeatureForm
+                title="New outline"
+                area={shapeArea(pending.geom)}
+                busy={busy}
+                onCancel={cancelDraw}
+                onSave={(kind, hole, name) =>
+                  run(async () => {
+                    await saveFeatureAction(courseId, null, {
+                      kind,
+                      hole,
+                      name,
+                      geom: roundShape(pending.geom),
+                    });
+                    pending.layer.remove();
+                    setPending(null);
+                    return `${kindInfo(kind).label} saved.`;
+                  })
+                }
+              />
+            ) : selected ? (
+              <FeatureForm
+                key={selected.id}
+                title={`${kindInfo(selected.kind).label}${selected.hole ? ` · Hole ${selected.hole}` : ""}`}
+                subtitle={SOURCE_LABEL[selected.source]}
+                area={Number(selected.area_m2 ?? 0)}
+                initial={selected}
+                busy={busy}
+                readOnly={!canEdit}
+                editing={editing}
+                onEditShape={startEdit}
+                onCancel={() => {
+                  if (editing) {
+                    stopEdit();
+                    router.refresh();
+                  }
+                  setSelectedId(null);
+                }}
+                onDelete={() =>
+                  run(async () => {
+                    await deleteFeatureAction(courseId, selected.id);
+                    setSelectedId(null);
+                    return "Outline removed.";
+                  })
+                }
+                onSave={(kind, hole, name) =>
+                  run(async () => {
+                    const geom = editing ? editedShape() : selected.geom;
+                    if (editing) stopEdit();
+                    await saveFeatureAction(courseId, selected.id, {
+                      kind,
+                      hole,
+                      name,
+                      geom: roundShape(geom ?? selected.geom),
+                    });
+                    return "Saved.";
+                  })
+                }
+              />
+            ) : (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold">Course drawing</span>
+                  <span className="text-sm text-[var(--ink-3)]">
+                    {features.length
+                      ? `${features.length} outlines · ${fmtAcres(totalM2)} acres`
+                      : "Nothing drawn yet"}
+                  </span>
+                </div>
+                {totals.length > 0 && (
+                  <table className="w-full max-w-[420px] text-sm">
+                    <thead>
+                      <tr className="text-left text-[11px] uppercase tracking-wide text-[var(--ink-3)]">
+                        <th className="py-1 font-medium">Feature</th>
+                        <th className="py-1 text-right font-medium">Count</th>
+                        <th className="py-1 text-right font-medium">Acres</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {totals.map((t) => (
+                        <tr
+                          key={t.key}
+                          className="border-t border-[var(--hair)]"
+                        >
+                          <td className="py-1.5">
+                            <span
+                              className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle"
+                              style={{
+                                background: t.fill,
+                                border: `1px solid ${t.line}`,
+                              }}
+                            />
+                            {t.label}
+                          </td>
+                          <td className="mono py-1.5 text-right">{t.n}</td>
+                          <td className="mono py-1.5 text-right">
+                            {fmtAcres(t.m2)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {canEdit && center ? (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      className="btn-pri"
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          const { count } = await importOsmAction(courseId);
+                          fitted.current = false;
+                          return count
+                            ? `${count} outlines pulled from OpenStreetMap.`
+                            : "OpenStreetMap has no outlines for this course yet. Draw them or import a file.";
+                        })
+                      }
+                    >
+                      {busy ? "Working…" : "Pull from OpenStreetMap"}
+                    </button>
+                    <button className="btn" disabled={busy} onClick={startDraw}>
+                      Draw an outline
+                    </button>
+                    <label className="btn cursor-pointer">
+                      Import file
+                      <input
+                        type="file"
+                        accept=".zip,.geojson,.json,.kml"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          if (f) onFile(f);
+                        }}
+                      />
+                    </label>
+                    {features.length > 0 && (
+                      <button
+                        className="btn text-[var(--bad)]"
+                        disabled={busy}
+                        onClick={() => {
+                          if (confirm("Remove the whole course drawing?"))
+                            run(async () => {
+                              await clearDrawingAction(courseId);
+                              return "Drawing cleared.";
+                            });
+                        }}
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+                <p className="text-xs text-[var(--ink-3)]">
+                  Pulling from OpenStreetMap replaces earlier OpenStreetMap
+                  outlines. Importing a file (a zipped shapefile, GeoJSON or
+                  KML, such as Turflogic&rsquo;s traced features) replaces the
+                  last import. Outlines drawn here are kept. Click any outline
+                  to set what it is, its hole, or reshape it.
+                </p>
+              </>
+            )}
+            {msg && (
+              <p
+                role={msg.bad ? "alert" : "status"}
+                className={`text-sm ${msg.bad ? "text-[var(--bad)]" : "text-[var(--ok)]"}`}
+              >
+                {msg.text}
+              </p>
+            )}
+          </div>
+        )}
+
+        {selectedLayer && (
           <div className="border-t border-[var(--hair)] p-4">
             <div className="flex items-center gap-2">
               <span
                 className="h-2.5 w-2.5 rounded-full"
-                style={{ background: selected.color }}
+                style={{ background: selectedLayer.color }}
               />
-              <span className="font-semibold">{selected.title}</span>
+              <span className="font-semibold">{selectedLayer.title}</span>
             </div>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              Nothing on the map yet. This layer fills in from {selected.source}
-              . More detail for each item is coming.
+              Nothing on the map yet. This layer fills in from{" "}
+              {selectedLayer.source}. More detail for each item is coming.
             </p>
           </div>
         )}
       </div>
     </div>
   );
+}
+
+function FeatureForm({
+  title,
+  subtitle,
+  area,
+  initial,
+  busy,
+  readOnly,
+  editing,
+  onSave,
+  onCancel,
+  onDelete,
+  onEditShape,
+}: {
+  title: string;
+  subtitle?: string;
+  area: number;
+  initial?: CourseFeature;
+  busy: boolean;
+  readOnly?: boolean;
+  editing?: boolean;
+  onSave: (kind: FeatureKind, hole: number | null, name: string | null) => void;
+  onCancel: () => void;
+  onDelete?: () => void;
+  onEditShape?: () => void;
+}) {
+  const [kind, setKind] = useState<FeatureKind>(initial?.kind ?? "green");
+  const [hole, setHole] = useState(initial?.hole ? String(initial.hole) : "");
+  const [name, setName] = useState(initial?.name ?? "");
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="font-semibold">{title}</span>
+        <span className="mono text-sm text-[var(--ink-3)]">
+          {fmtAcres(area)} acres · {Math.round(area * 10.7639).toLocaleString()}{" "}
+          sq ft
+        </span>
+        {subtitle && (
+          <span className="text-xs text-[var(--ink-3)]">· {subtitle}</span>
+        )}
+      </div>
+      {readOnly ? null : (
+        <>
+          <div className="grid max-w-[560px] gap-3 sm:grid-cols-3">
+            <label className="grid gap-1">
+              <span className="text-sm text-[var(--ink-2)]">What it is</span>
+              <select
+                className="field w-full"
+                value={kind}
+                onChange={(e) => setKind(e.target.value as FeatureKind)}
+              >
+                {FEATURE_KINDS.map((k) => (
+                  <option key={k.key} value={k.key}>
+                    {k.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1">
+              <span className="text-sm text-[var(--ink-2)]">Hole</span>
+              <input
+                className="field w-full"
+                inputMode="numeric"
+                value={hole}
+                onChange={(e) =>
+                  setHole(e.target.value.replace(/\D/g, "").slice(0, 2))
+                }
+                placeholder="None"
+              />
+            </label>
+            <label className="grid gap-1">
+              <span className="text-sm text-[var(--ink-2)]">
+                Name (optional)
+              </span>
+              <input
+                className="field w-full"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Practice green"
+              />
+            </label>
+          </div>
+          {editing && (
+            <p className="text-xs text-[var(--ink-3)]">
+              Drag the white points to reshape. Click a point to remove it, or
+              drag a middle point to add one. Then Save.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="btn-pri"
+              disabled={busy}
+              onClick={() =>
+                onSave(
+                  kind,
+                  hole ? parseInt(hole, 10) : null,
+                  name.trim() || null,
+                )
+              }
+            >
+              {busy ? "Saving…" : "Save"}
+            </button>
+            {onEditShape && !editing && (
+              <button className="btn" disabled={busy} onClick={onEditShape}>
+                Reshape
+              </button>
+            )}
+            <button className="btn" disabled={busy} onClick={onCancel}>
+              {editing ? "Cancel" : "Close"}
+            </button>
+            {onDelete && (
+              <button
+                className="btn text-[var(--bad)]"
+                disabled={busy}
+                onClick={onDelete}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// Seven decimal places is about 1 cm: plenty, and keeps files small.
+function roundShape(g: Shape): Shape {
+  const r = (n: number) => Math.round(n * 1e7) / 1e7;
+  const ring = (pts: number[][]) => pts.map((p) => [r(p[0]), r(p[1])]);
+  return g.type === "Polygon"
+    ? { type: "Polygon", coordinates: g.coordinates.map(ring) }
+    : {
+        type: "MultiPolygon",
+        coordinates: g.coordinates.map((poly) => poly.map(ring)),
+      };
 }
