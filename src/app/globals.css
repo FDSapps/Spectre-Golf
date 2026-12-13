@@ -6,10 +6,159 @@
   --navy: #0f2340;
   --navy-deep: #0a1a31;
   --sky: #38a8e8;
+
+  /* Light content area, from the Spectre UI mockup. */
+  --ground: #edeff2;
+  --panel: #ffffff;
+  --panel-2: #f6f7f9;
+  --hair: rgba(15, 23, 42, 0.1);
+  --hair-2: rgba(15, 23, 42, 0.2);
+  --soft: rgba(15, 23, 42, 0.035);
+  --ink: #131a22;
+  --ink-2: #4d5a67;
+  --ink-3: #66717d;
+  --accent: #0b6fa8;
+  --accent-wash: rgba(56, 169, 232, 0.12);
+  --accent-line: rgba(56, 169, 232, 0.5);
+  --bad: #c42d36;
+  --bad-wash: rgba(206, 48, 57, 0.1);
+  --ok: #0a7d4d;
+  --ok-wash: rgba(12, 143, 88, 0.11);
 }
 
 body {
   font-family: var(--font-inter), system-ui, sans-serif;
   background: var(--navy);
   color: #fff;
+}
+
+.shell {
+  font-family: "Archivo Variable", var(--font-inter), system-ui, sans-serif;
+}
+
+.mono {
+  font-family: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.lbl {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+/* Rail items: sky blue cards on navy, solid sky when current. */
+.rail > a,
+.rail-drawer > a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(86, 182, 240, 0.38);
+  background: rgba(86, 182, 240, 0.16);
+  color: #d9f0fd;
+  font-weight: 500;
+  line-height: 1.2;
+  min-height: 44px;
+}
+.rail > a {
+  flex-direction: column;
+  justify-content: center;
+  padding: 9px 4px;
+  font-size: 10.5px;
+  text-align: center;
+}
+.rail-drawer > a {
+  gap: 12px;
+  padding: 10px 14px;
+  font-size: 15px;
+  min-height: 48px;
+}
+.rail > a:hover,
+.rail-drawer > a:hover {
+  background: rgba(86, 182, 240, 0.28);
+  color: #fff;
+}
+.rail > a.on,
+.rail-drawer > a.on {
+  background: #56b6f0;
+  border-color: #56b6f0;
+  color: #06223a;
+  font-weight: 600;
+}
+
+/* Header drop-downs (course switcher, account). */
+.menu summary::-webkit-details-marker {
+  display: none;
+}
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 220px;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--hair);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 10px 30px rgba(10, 26, 49, 0.18);
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+.menu-item:hover {
+  background: var(--soft);
+}
+
+/* Light content: cards and form fields. */
+.card {
+  background: var(--panel);
+  border: 1px solid var(--hair);
+  border-radius: 12px;
+}
+.field {
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--hair-2);
+  background: var(--panel);
+  padding: 0 12px;
+  color: var(--ink);
+  font-size: 16px;
+}
+.field:focus {
+  outline: 2px solid var(--accent-line);
+  outline-offset: 0;
+}
+.btn-pri {
+  min-height: 44px;
+  border-radius: 8px;
+  background: var(--accent);
+  padding: 0 20px;
+  font-weight: 600;
+  color: #fff;
+}
+.btn-pri:disabled {
+  opacity: 0.6;
+}
+.btn {
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--hair-2);
+  padding: 0 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* On phones an open conversation gets the whole screen. */
+@media (max-width: 767px) {
+  .shell:has(.crew-chat) .app-header {
+    display: none;
+  }
 }

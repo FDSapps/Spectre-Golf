@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Channel as StreamChannel, StreamChat } from "stream-chat";
 import {
@@ -224,12 +223,12 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
     <Chat client={client as unknown as StreamChat} i18nInstance={i18n} theme="str-chat__theme-dark">
       {activeRow && !active ? (
         // Opening a conversation: show progress instead of the list.
-        <div className="flex h-dvh flex-col items-center justify-center gap-4 text-slate-300">
+        <div className="flex h-full flex-col items-center justify-center gap-4 text-slate-300">
           <div className="font-semibold text-white">{activeRow.name}</div>
           <div>{t.connecting}</div>
         </div>
       ) : active && activeRow ? (
-        <div className="crew-chat flex h-dvh flex-col">
+        <div className="crew-chat flex h-full flex-col">
           <Channel channel={active}>
             <div className="flex h-full min-h-0 flex-col">
               <header className="flex items-center gap-3 border-b border-white/10 bg-[var(--navy-deep)] px-3 py-2">
@@ -339,16 +338,13 @@ export function CrewChat({ apiKey, courseId, courseName, me, canManage, people, 
 
 function Shell({ t, courseName, children }: { t: ChatText; courseName: string; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-xl flex-col">
+    <div className="mx-auto flex min-h-full max-w-xl flex-col">
       <header className="px-5 pt-6">
-        <Link href="/" className="text-sm text-sky-300">
-          ← {t.home}
-        </Link>
-        <h1 className="mt-3 font-[family-name:var(--font-inter-tight)] text-2xl font-semibold">{t.title}</h1>
+        <h1 className="font-[family-name:var(--font-inter-tight)] text-2xl font-semibold">{t.title}</h1>
         <div className="text-sm text-slate-300">{courseName}</div>
       </header>
       {children}
-    </main>
+    </div>
   );
 }
 

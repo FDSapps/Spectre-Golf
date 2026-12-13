@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { supabaseForUser } from "@/lib/supabase";
 import {
@@ -54,44 +53,41 @@ export default async function PeoplePage({ params }: { params: Promise<{ courseI
     : ["assistant", "owner_gm", "crew"];
 
   return (
-    <main className="mx-auto max-w-3xl px-5 py-8">
-      <Link href="/" className="text-sm text-sky-300">
-        ← Home
-      </Link>
-      <h1 className="mt-3 font-[family-name:var(--font-inter-tight)] text-3xl font-semibold">{course.name}</h1>
-      <p className="text-slate-300">People</p>
+    <div className="mx-auto max-w-3xl px-4 py-6 md:px-6">
+      <h1 className="text-[22px] font-bold">People</h1>
+      <p className="text-[var(--ink-3)]">Who can sign in to {course.name}, and what they can do</p>
 
       {canAdd && (
-        <section className="mt-6 rounded-xl bg-[var(--navy-deep)] p-5">
-          <h2 className="mb-4 font-semibold">Add someone</h2>
+        <section className="card mt-5 p-5">
+          <h2 className="mb-4 text-[15px] font-semibold">Add someone</h2>
           <AddPersonForm action={addPersonAction.bind(null, courseId)} roles={roles} />
         </section>
       )}
 
-      <ul className="mt-6 divide-y divide-white/10">
+      <ul className="card mt-4 divide-y divide-[var(--hair)] overflow-hidden">
         {members.map((m) => {
           const own = new Set(ROLE_DEFAULT_PERMISSIONS[m.role]);
           const theirs = extra.get(m.person_id) ?? new Set<CoursePermission>();
           const offer = GRANTABLE.filter((p) => !own.has(p));
           const off = m.status === "deactivated";
           return (
-            <li key={m.person_id} className={`py-4 ${off ? "opacity-60" : ""}`}>
+            <li key={m.person_id} className={`px-4 py-4 ${off ? "opacity-60" : ""}`}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
                   <div className="font-semibold">{m.person?.full_name}</div>
-                  <div className="text-sm text-slate-300">
+                  <div className="text-sm text-[var(--ink-2)]">
                     {ROLE_LABELS[m.role]} · {m.person?.phone ?? m.person?.email}
                     {m.status === "invited" && " · hasn't signed in yet"}
                     {off && " · deactivated"}
                   </div>
-                  <div className="text-xs text-slate-400">
+                  <div className="text-xs text-[var(--ink-3)]">
                     Added {new Date(m.added_at).toLocaleDateString()}
                     {m.added_by_person && ` by ${m.added_by_person.full_name}`}
                   </div>
                 </div>
                 {canAdd && (m.role !== "superintendent" || isStaff) && (
                   <form action={setStatusAction.bind(null, courseId, m.person_id, off)}>
-                    <button className="min-h-11 rounded-lg border border-white/25 px-3 text-sm">
+                    <button className="btn text-sm">
                       {off ? "Reactivate" : "Deactivate"}
                     </button>
                   </form>
@@ -106,7 +102,7 @@ export default async function PeoplePage({ params }: { params: Promise<{ courseI
                         <button
                           aria-pressed={has}
                           className={`min-h-9 rounded-full px-3 text-xs ${
-                            has ? "bg-[var(--sky)] text-[#06213d]" : "border border-white/25 text-slate-300"
+                            has ? "bg-[var(--accent)] text-white" : "border border-[var(--hair-2)] text-[var(--ink-2)]"
                           }`}
                         >
                           {has ? "✓ " : "+ "}
@@ -120,8 +116,8 @@ export default async function PeoplePage({ params }: { params: Promise<{ courseI
             </li>
           );
         })}
-        {members.length === 0 && <li className="py-4 text-slate-300">No one has been added yet.</li>}
+        {members.length === 0 && <li className="px-4 py-4 text-[var(--ink-2)]">No one has been added yet.</li>}
       </ul>
-    </main>
+    </div>
   );
 }

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { supabaseForUser } from "@/lib/supabase";
 import { getMe } from "@/lib/people";
+import { buildNav } from "@/lib/shell";
+import { AppShell } from "@/components/shell/AppShell";
 import { CreateCourseForm } from "@/components/CreateCourseForm";
 
 export default async function AdminPage() {
@@ -11,34 +13,36 @@ export default async function AdminPage() {
   const { data: courses } = await db.from("courses").select("id, name, country, holes").order("name");
 
   return (
-    <main className="mx-auto max-w-3xl px-5 py-8">
-      <Link href="/" className="text-sm text-sky-300">
-        ← Home
-      </Link>
-      <h1 className="mt-3 font-[family-name:var(--font-inter-tight)] text-3xl font-semibold">Spectre staff</h1>
+    <AppShell me={me} nav={buildNav(me)}>
+      <div className="mx-auto max-w-3xl px-4 py-6 md:px-6">
+        <h1 className="text-[22px] font-bold">Spectre staff</h1>
+        <p className="text-[var(--ink-3)]">Courses and their first superintendents</p>
 
-      <section className="mt-6 rounded-xl bg-[var(--navy-deep)] p-5">
-        <h2 className="mb-4 font-semibold">New course</h2>
-        <CreateCourseForm />
-      </section>
+        <section className="card mt-5 p-5">
+          <h2 className="mb-4 text-[15px] font-semibold">New course</h2>
+          <CreateCourseForm />
+        </section>
 
-      <h2 className="mt-8 font-semibold">All courses</h2>
-      <ul className="mt-2 divide-y divide-white/10">
-        {(courses ?? []).map((c) => (
-          <li key={c.id} className="flex items-center gap-3 py-2">
-            <Link href={`/courses/${c.id}/people`} className="flex min-h-12 flex-1 flex-col justify-center">
-              <span>{c.name}</span>
-              <span className="text-sm text-slate-400">
-                {[c.country, c.holes && `${c.holes} holes`].filter(Boolean).join(" · ")}
-              </span>
-            </Link>
-            <Link href={`/courses/${c.id}/chat`} className="flex min-h-11 items-center rounded-lg border border-white/30 px-3 text-sm">
-              Crew Chat
-            </Link>
-          </li>
-        ))}
-        {(courses ?? []).length === 0 && <li className="py-3 text-slate-300">No courses yet.</li>}
-      </ul>
-    </main>
+        <section className="card mt-4 overflow-hidden">
+          <h2 className="border-b border-[var(--hair)] px-4 py-3 text-[15px] font-semibold">All courses</h2>
+          <ul className="divide-y divide-[var(--hair)]">
+            {(courses ?? []).map((c) => (
+              <li key={c.id} className="flex items-center gap-3 px-4 py-2">
+                <Link href={`/courses/${c.id}/people`} className="flex min-h-12 flex-1 flex-col justify-center">
+                  <span className="font-medium">{c.name}</span>
+                  <span className="text-sm text-[var(--ink-3)]">
+                    {[c.country, c.holes && `${c.holes} holes`].filter(Boolean).join(" · ")}
+                  </span>
+                </Link>
+                <Link href={`/courses/${c.id}/chat`} className="btn flex items-center text-sm">
+                  Crew Chat
+                </Link>
+              </li>
+            ))}
+            {(courses ?? []).length === 0 && <li className="px-4 py-3 text-[var(--ink-2)]">No courses yet.</li>}
+          </ul>
+        </section>
+      </div>
+    </AppShell>
   );
 }
