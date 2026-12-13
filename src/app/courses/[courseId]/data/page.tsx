@@ -3,9 +3,25 @@ import { getMe } from "@/lib/people";
 import { getCourseAccess } from "@/lib/shell";
 import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
 import { SOURCES } from "@/lib/data-sources";
-import { SectionCards, type Attention, type SectionCard } from "@/components/SectionCards";
+import {
+  SectionCards,
+  type Attention,
+  type SectionCard,
+} from "@/components/SectionCards";
 import { FileUpload } from "@/components/FileUpload";
-import { removeFileAction } from "./actions";
+import { InlineEditor } from "@/components/InlineEditor";
+import { IntegrationForm } from "@/components/IntegrationForm";
+import {
+  kindLabel,
+  scheduleLabel,
+  type IntegrationRow,
+} from "@/lib/integrations";
+import {
+  removeFileAction,
+  removeIntegrationAction,
+  saveIntegrationAction,
+  setIntegrationPausedAction,
+} from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +36,18 @@ type FileRow = {
   by: { full_name: string } | null;
 };
 
-const date = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+const date = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 const size = (n: number | null) =>
-  n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+  n == null
+    ? ""
+    : n < 1024 * 1024
+      ? `${Math.max(1, Math.round(n / 1024))} KB`
+      : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 // A course's data sources: a card per source, with its files and an upload
 // box (every source can be fed by files while direct connections are built).
@@ -39,12 +64,15 @@ export default async function DataPage({
   if (!me) notFound();
   const access = await getCourseAccess(me, courseId);
   if (!access) notFound();
-  if (!access.modules) redirect(access.chat ? `/courses/${courseId}/chat` : "/");
+  if (!access.modules)
+    redirect(access.chat ? `/courses/${courseId}/chat` : "/");
 
   const db = access.role ? await supabaseForUser() : supabaseAdmin();
   const { data: rows } = await db
     .from("course_files")
-    .select("id, source, file_name, path, size_bytes, status, uploaded_at, by:people!course_files_uploaded_by_fkey(full_name)")
+    .select(
+      "id, source, file_name, path, size_bytes, status, uploaded_at, by:people!course_files_uploaded_by_fkey(full_name)",
+    )
     .eq("course_id", courseId)
     .neq("status", "uploading")
     .order("uploaded_at", { ascending: false });
@@ -60,9 +88,131 @@ export default async function DataPage({
         60 * 60,
         {},
       );
-    for (const s of data ?? []) if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
+    for (const s of data ?? [])
+      if (s.path && s.signedUrl) links.set(s.path, s.signedUrl);
   }
   const canUpload = access.settings;
+
+  const { data: intRows } = await db
+    .from("course_integrations")
+    .select(
+      "id, kind, provider, source, config, secret_id, schedule, status, last_run_at, last_error, note, created_at",
+    )
+    .eq("course_id", courseId)
+    .order("created_at");
+  const integrations = (intRows ?? []) as IntegrationRow[];
+
+  const STATUS: Record<IntegrationRow["status"], SectionCard["pill"]> = {
+    waiting: { label: "Waiting for first run", tone: "wait" },
+    active: { label: "Collecting", tone: "ok" },
+    paused: { label: "Paused", tone: "warn" },
+    error: { label: "Needs attention", tone: "bad" },
+  };
+  const sourceLabel = (k: string) =>
+    SOURCES.find((s) => s.key === k)?.label ?? "Other";
+
+  const integrationCards: SectionCard[] = integrations.map((i) => {
+    const secretWord = i.kind === "api" ? "API key" : "Password";
+    const details =
+      i.kind === "shared_folder"
+        ? [{ k: "Folder", v: i.config.folder ?? null, wide: true }]
+        : [
+            {
+              k: i.kind === "api" ? "API address" : "Sign-in page",
+              v: i.config.url ?? null,
+              wide: true,
+            },
+            { k: "User name", v: i.config.username ?? null },
+            { k: "Account or site ID", v: i.config.account ?? null },
+            {
+              k: secretWord,
+              v: i.secret_id ? "Saved (encrypted)" : "Not saved yet",
+            },
+          ];
+    return {
+      id: `int-${i.id}`,
+      title: i.provider,
+      subtitle: kindLabel(i.kind),
+      pill: STATUS[i.status] ?? STATUS.waiting,
+      facts: [
+        { k: "Type", v: kindLabel(i.kind) },
+        { k: "Collects", v: scheduleLabel(i.schedule) },
+        { k: "Last run", v: i.last_run_at ? date(i.last_run_at) : "Not yet" },
+      ],
+      more: "Details ›",
+      groups: [
+        {
+          title: "Connection",
+          fields: [{ k: "Brings in", v: sourceLabel(i.source) }, ...details],
+        },
+        {
+          title: "Collecting",
+          fields: [
+            { k: "How often", v: scheduleLabel(i.schedule) },
+            {
+              k: "Last run",
+              v: i.last_run_at ? date(i.last_run_at) : "Not yet",
+            },
+            { k: "Problem", v: i.last_error, wide: true },
+            { k: "Added", v: date(i.created_at) },
+          ],
+        },
+      ],
+      text: i.note ? { title: "Note", body: i.note } : undefined,
+      extra: canUpload ? (
+        <div
+          key={i.id}
+          className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3"
+        >
+          <InlineEditor label="Edit integration">
+            <IntegrationForm
+              action={saveIntegrationAction.bind(null, courseId, i.id)}
+              row={i}
+            />
+          </InlineEditor>
+          <div className="flex flex-wrap gap-2">
+            <form
+              action={setIntegrationPausedAction.bind(
+                null,
+                courseId,
+                i.id,
+                i.status !== "paused",
+              )}
+            >
+              <button className="btn min-h-[34px] px-3 text-[13px]">
+                {i.status === "paused" ? "Resume" : "Pause"}
+              </button>
+            </form>
+            <form action={removeIntegrationAction.bind(null, courseId, i.id)}>
+              <button className="btn min-h-[34px] px-3 text-[13px] text-[var(--bad)]">
+                Remove
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : undefined,
+    };
+  });
+
+  const addCard: SectionCard[] = canUpload
+    ? [
+        {
+          id: "add-integration",
+          title: "Add integration",
+          variant: "add",
+          pill: { label: "New", tone: "acc" },
+          facts: [],
+          groups: [],
+          note: "An API connection, a login to the course's account on another system, or a folder shared from Google Drive, Dropbox or similar.",
+          extra: (
+            <IntegrationForm
+              key="add"
+              action={saveIntegrationAction.bind(null, courseId, null)}
+            />
+          ),
+        },
+      ]
+    : [];
 
   const cards: SectionCard[] = SOURCES.map((s) => {
     const mine = files.filter((f) => f.source === s.key);
@@ -70,17 +220,30 @@ export default async function DataPage({
       id: s.key,
       title: s.label,
       subtitle: s.what,
-      pill: mine.length ? { label: `${mine.length} ${mine.length === 1 ? "file" : "files"}`, tone: "acc" } : { label: "Nothing yet", tone: "wait" },
+      pill: mine.length
+        ? {
+            label: `${mine.length} ${mine.length === 1 ? "file" : "files"}`,
+            tone: "acc",
+          }
+        : { label: "Nothing yet", tone: "wait" },
       facts: [
         { k: "Connection", v: "Files" },
         { k: "Files", v: mine.length ? String(mine.length) : null },
         { k: "Last added", v: mine[0] ? date(mine[0].uploaded_at) : null },
       ],
       more: "Files ›",
-      groups: [{ title: "How it connects", fields: [{ k: "Today", v: s.connection, wide: true }] }],
+      groups: [
+        {
+          title: "How it connects",
+          fields: [{ k: "Today", v: s.connection, wide: true }],
+        },
+      ],
       chips: [{ title: "Fills in", items: s.feeds }],
       extra: (
-        <div key={s.key} className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3">
+        <div
+          key={s.key}
+          className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3"
+        >
           <span className="lbl">Files · {mine.length}</span>
           {mine.length ? (
             <ul className="flex flex-col divide-y divide-[var(--hair)]">
@@ -88,19 +251,35 @@ export default async function DataPage({
                 <li key={f.id} className="flex items-center gap-2 py-2">
                   <span className="flex min-w-0 flex-1 flex-col">
                     {links.get(f.path) ? (
-                      <a href={links.get(f.path)} target="_blank" rel="noreferrer" className="truncate text-sm font-medium text-[var(--accent)]">
+                      <a
+                        href={links.get(f.path)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="truncate text-sm font-medium text-[var(--accent)]"
+                      >
                         {f.file_name}
                       </a>
                     ) : (
-                      <span className="truncate text-sm font-medium">{f.file_name}</span>
+                      <span className="truncate text-sm font-medium">
+                        {f.file_name}
+                      </span>
                     )}
                     <span className="text-xs text-[var(--ink-3)]">
-                      {[date(f.uploaded_at), f.by?.full_name, size(f.size_bytes)].filter(Boolean).join(" · ")}
+                      {[
+                        date(f.uploaded_at),
+                        f.by?.full_name,
+                        size(f.size_bytes),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </span>
                   </span>
                   {canUpload && (
                     <form action={removeFileAction.bind(null, courseId, f.id)}>
-                      <button className="min-h-9 px-2 text-xs text-[var(--bad)]" aria-label={`Remove ${f.file_name}`}>
+                      <button
+                        className="min-h-9 px-2 text-xs text-[var(--bad)]"
+                        aria-label={`Remove ${f.file_name}`}
+                      >
                         Remove
                       </button>
                     </form>
@@ -114,7 +293,9 @@ export default async function DataPage({
           {canUpload ? (
             <FileUpload courseId={courseId} source={s.key} accept={s.accept} />
           ) : (
-            <p className="text-xs text-[var(--ink-3)]">The superintendent or Spectre staff can add files.</p>
+            <p className="text-xs text-[var(--ink-3)]">
+              The superintendent or Spectre staff can add files.
+            </p>
           )}
         </div>
       ),
@@ -137,9 +318,16 @@ export default async function DataPage({
     <div className="px-4 py-6 md:px-6">
       <div className="mb-4">
         <h1 className="text-[22px] font-bold">Integrations</h1>
-        <p className="text-[var(--ink-3)]">Where {access.course.name}&rsquo;s information comes from. Pick a source to see its files or add more.</p>
+        <p className="text-[var(--ink-3)]">
+          Where {access.course.name}&rsquo;s information comes from. Set up
+          connections and shared folders, or add files to any source.
+        </p>
       </div>
-      <SectionCards attention={attention} cards={cards} initial={section} />
+      <SectionCards
+        attention={attention}
+        cards={[...addCard, ...integrationCards, ...cards]}
+        initial={section}
+      />
     </div>
   );
 }
