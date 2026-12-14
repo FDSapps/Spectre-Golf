@@ -317,11 +317,27 @@ export function LayoutMap({
         >[0],
       ).map((f) => ({ ...f, geom: roundShape(f.geom) }));
       if (!found.length)
-        return "OpenStreetMap has no outlines for this course yet. Draw them or import a file.";
+        return "OpenStreetMap has no outlines for this course yet.";
       const { count } = must(await importOsmFeaturesAction(courseId, found));
       fitted.current = false;
       return `${count} outlines pulled from OpenStreetMap.`;
     });
+
+  // Michael (Dec 14): the course should map itself. The first time the
+  // Layout page opens with nothing drawn, pull the outlines automatically
+  // (again at most once a day if OpenStreetMap had nothing).
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (!ready || !canEdit || !center || features.length || autoTried.current)
+      return;
+    autoTried.current = true;
+    const key = `spectre-osm-auto-${courseId}`;
+    const last = Number(localStorage.getItem(key) ?? 0);
+    if (Date.now() - last < 86_400_000) return;
+    localStorage.setItem(key, String(Date.now()));
+    pullOsm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, canEdit, center, features.length, courseId]);
 
   const startDraw = () => {
     const map = mapRef.current;
