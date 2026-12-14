@@ -32,7 +32,7 @@ export async function addPersonAction(
 ): Promise<FormState> {
   try {
     const name = String(form.get("fullName") ?? "");
-    await addPersonToCourse(courseId, {
+    const { note } = await addPersonToCourse(courseId, {
       fullName: name,
       phone: String(form.get("phone") ?? ""),
       email: String(form.get("email") ?? ""),
@@ -43,7 +43,9 @@ export async function addPersonAction(
     revalidatePath(`/courses/${courseId}/people`);
     revalidatePath(`/courses/${courseId}`);
     return {
-      ok: `${name.trim()} was added. They can sign in now with their phone or email.`,
+      ok: note
+        ? `${name.trim()} was added. ${note}`
+        : `${name.trim()} was added. They can sign in now with their phone or email.`,
     };
   } catch (e) {
     return friendly(e);
