@@ -11,6 +11,8 @@ import {
   FEATURE_KINDS,
   geojsonToFeatures,
   kindInfo,
+  osmToFeatures,
+  overpassQuery,
   shapeArea,
   type CourseFeature,
   type FeatureKind,
@@ -20,9 +22,41 @@ import {
   clearDrawingAction,
   deleteFeatureAction,
   importFileAction,
-  importOsmAction,
+  importOsmFeaturesAction,
   saveFeatureAction,
+  type Result,
 } from "@/app/courses/[courseId]/layout/actions";
+
+// A server action's answer: its value, or its error shown as a message.
+function must<T>(r: Result<T>): T {
+  if (r.error) throw new Error(r.error);
+  return r as T;
+}
+
+// Public OpenStreetMap data servers; the main one is often busy.
+const OVERPASS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+];
+async function fetchOsm(lat: number, lng: number): Promise<unknown> {
+  const body = new URLSearchParams({ data: overpassQuery(lat, lng) });
+  for (const url of OVERPASS) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        body,
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // try the next server
+    }
+  }
+  throw new Error(
+    "The OpenStreetMap data service is busy right now. Try again in a minute, or draw or import outlines instead.",
+  );
+}
 
 type Base = "satellite" | "map" | "drawing";
 const BASES: Record<
@@ -273,9 +307,26 @@ export function LayoutMap({
     [router],
   );
 
+  const pullOsm = () =>
+    run(async () => {
+      if (!center) throw new Error("Add the course's coordinates first.");
+      setOpen("course");
+      const found = osmToFeatures(
+        (await fetchOsm(center.lat, center.lng)) as Parameters<
+          typeof osmToFeatures
+        >[0],
+      ).map((f) => ({ ...f, geom: roundShape(f.geom) }));
+      if (!found.length)
+        return "OpenStreetMap has no outlines for this course yet. Draw them or import a file.";
+      const { count } = must(await importOsmFeaturesAction(courseId, found));
+      fitted.current = false;
+      return `${count} outlines pulled from OpenStreetMap.`;
+    });
+
   const startDraw = () => {
     const map = mapRef.current;
     if (!map) return;
+    setOpen("course");
     setSelectedId(null);
     setDrawing(true);
     map.pm.enableDraw("Polygon", { finishOn: "dblclick" });
@@ -334,7 +385,7 @@ export function LayoutMap({
         throw new Error(
           "No outlines found. Use a zipped shapefile (with its .prj), GeoJSON or KML with areas (polygons).",
         );
-      const { count } = await importFileAction(courseId, found);
+      const { count } = must(await importFileAction(courseId, found));
       fitted.current = false;
       const unknown = found.filter((f) => f.kind === "other").length;
       return `${count} outlines imported.${unknown ? ` ${unknown} couldn't be identified: click each one to set what it is.` : ""}`;
@@ -412,9 +463,46 @@ export function LayoutMap({
                   </button>
                 ))}
               </div>
+              {canEdit && !drawing && !pending && (
+                <div className="absolute bottom-6 left-3 z-[500] flex flex-wrap gap-1.5 rounded-xl bg-white p-1.5 shadow">
+                  <button
+                    type="button"
+                    className="btn-pri min-h-[32px] px-3 text-[13px]"
+                    disabled={busy}
+                    onClick={startDraw}
+                  >
+                    Draw an outline
+                  </button>
+                  <button
+                    type="button"
+                    className="btn min-h-[32px] px-3 text-[13px]"
+                    disabled={busy}
+                    onClick={pullOsm}
+                  >
+                    {busy ? "Working…" : "Pull from OpenStreetMap"}
+                  </button>
+                  <label className="btn inline-flex min-h-[32px] cursor-pointer items-center px-3 text-[13px]">
+                    Import file
+                    <input
+                      type="file"
+                      accept=".zip,.geojson,.json,.kml"
+                      className="sr-only"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = "";
+                        if (f) {
+                          setOpen("course");
+                          onFile(f);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              )}
               {drawing && (
                 <div className="absolute left-1/2 top-3 z-[500] -translate-x-1/2 rounded-full bg-[#0f1f3a] px-4 py-2 text-[12.5px] text-white shadow">
-                  Click around the outline. Double-click to finish.{" "}
+                  Click points around the edge. Click the first point again, or
+                  double-click, to finish.{" "}
                   <button className="ml-2 underline" onClick={cancelDraw}>
                     Cancel
                   </button>
@@ -451,12 +539,14 @@ export function LayoutMap({
                 onCancel={cancelDraw}
                 onSave={(kind, hole, name) =>
                   run(async () => {
-                    await saveFeatureAction(courseId, null, {
-                      kind,
-                      hole,
-                      name,
-                      geom: roundShape(pending.geom),
-                    });
+                    must(
+                      await saveFeatureAction(courseId, null, {
+                        kind,
+                        hole,
+                        name,
+                        geom: roundShape(pending.geom),
+                      }),
+                    );
                     pending.layer.remove();
                     setPending(null);
                     return `${kindInfo(kind).label} saved.`;
@@ -483,7 +573,7 @@ export function LayoutMap({
                 }}
                 onDelete={() =>
                   run(async () => {
-                    await deleteFeatureAction(courseId, selected.id);
+                    must(await deleteFeatureAction(courseId, selected.id));
                     setSelectedId(null);
                     return "Outline removed.";
                   })
@@ -492,12 +582,14 @@ export function LayoutMap({
                   run(async () => {
                     const geom = editing ? editedShape() : selected.geom;
                     if (editing) stopEdit();
-                    await saveFeatureAction(courseId, selected.id, {
-                      kind,
-                      hole,
-                      name,
-                      geom: roundShape(geom ?? selected.geom),
-                    });
+                    must(
+                      await saveFeatureAction(courseId, selected.id, {
+                        kind,
+                        hole,
+                        name,
+                        geom: roundShape(geom ?? selected.geom),
+                      }),
+                    );
                     return "Saved.";
                   })
                 }
@@ -546,41 +638,8 @@ export function LayoutMap({
                     </tbody>
                   </table>
                 )}
-                {canEdit && center ? (
+                {canEdit && center && features.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
-                    <button
-                      className="btn-pri"
-                      disabled={busy}
-                      onClick={() =>
-                        run(async () => {
-                          const r = await importOsmAction(courseId);
-                          if (r.error) throw new Error(r.error);
-                          const { count } = r as { count: number };
-                          fitted.current = false;
-                          return count
-                            ? `${count} outlines pulled from OpenStreetMap.`
-                            : "OpenStreetMap has no outlines for this course yet. Draw them or import a file.";
-                        })
-                      }
-                    >
-                      {busy ? "Working…" : "Pull from OpenStreetMap"}
-                    </button>
-                    <button className="btn" disabled={busy} onClick={startDraw}>
-                      Draw an outline
-                    </button>
-                    <label className="btn cursor-pointer">
-                      Import file
-                      <input
-                        type="file"
-                        accept=".zip,.geojson,.json,.kml"
-                        className="sr-only"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          e.target.value = "";
-                          if (f) onFile(f);
-                        }}
-                      />
-                    </label>
                     {features.length > 0 && (
                       <button
                         className="btn text-[var(--bad)]"
@@ -588,7 +647,7 @@ export function LayoutMap({
                         onClick={() => {
                           if (confirm("Remove the whole course drawing?"))
                             run(async () => {
-                              await clearDrawingAction(courseId);
+                              must(await clearDrawingAction(courseId));
                               return "Drawing cleared.";
                             });
                         }}

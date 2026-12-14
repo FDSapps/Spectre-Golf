@@ -5,8 +5,6 @@ import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
 import {
   isShape,
   KIND_KEYS,
-  osmToFeatures,
-  overpassQuery,
   shapeArea,
   type FeatureKind,
   type NewFeature,
@@ -78,97 +76,57 @@ async function replaceSource(
   return good.length;
 }
 
-// Public Overpass servers. The main one is often busy, so try a mirror next.
-const OVERPASS = [
-  "https://overpass-api.de/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass.private.coffee/api/interpreter",
-];
-
-async function fetchOsm(query: string): Promise<unknown> {
-  let last = "";
-  for (const url of OVERPASS) {
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "application/json",
-          "User-Agent": "Spectre/1.0 (golf course map)",
-        },
-        body: new URLSearchParams({ data: query }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (res.ok) return await res.json();
-      last = `${new URL(url).host} answered ${res.status}`;
-    } catch (e) {
-      last = `${new URL(url).host}: ${(e as Error).name === "TimeoutError" ? "timed out" : (e as Error).message}`;
-    }
-    console.error("Overpass pull failed:", last);
+// Production hides the message of an error thrown in a server action, so
+// every action here returns { error } with a plain message instead.
+export type Result<T> = (T & { error?: undefined }) | { error: string };
+async function safe<T>(fn: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return (await fn()) as Result<T>;
+  } catch (e) {
+    console.error("layout action", e);
+    return { error: (e as Error).message || "That didn't work. Try again." };
   }
-  throw new Error(last);
 }
 
-// Returns the error as text rather than throwing: production builds hide
-// thrown messages from server actions, which showed Michael a generic error.
-export async function importOsmAction(
+// OpenStreetMap outlines, looked up by the person's browser (the public map
+// service often refuses or times out for servers) and saved here. They
+// replace any earlier OpenStreetMap outlines; drawn and imported ones stay.
+export async function importOsmFeaturesAction(
   courseId: string,
-): Promise<{ count: number; error?: undefined } | { error: string }> {
-  try {
+  features: NewFeature[],
+) {
+  return safe(async () => {
     const by = await canManage(courseId);
-    const { data: course } = await supabaseAdmin()
-      .from("courses")
-      .select("latitude, longitude")
-      .eq("id", courseId)
-      .maybeSingle();
-    if (course?.latitude == null || course?.longitude == null)
-      return {
-        error:
-          "Add the course's coordinates first (Course details, then Edit).",
-      };
-    let data: unknown;
-    try {
-      data = await fetchOsm(overpassQuery(course.latitude, course.longitude));
-    } catch {
-      return {
-        error:
-          "The OpenStreetMap data service is busy right now. Try again in a minute, or draw or import outlines instead.",
-      };
-    }
-    const found = osmToFeatures(
-      data as Parameters<typeof osmToFeatures>[0],
-    ).slice(0, MAX_FEATURES);
+    if (!Array.isArray(features)) throw new Error("Nothing to save.");
     const count = await replaceSource(
       courseId,
       "osm",
-      found.map((f) => clean(f, "osm", courseId, by)),
+      features.slice(0, MAX_FEATURES).map((f) => clean(f, "osm", courseId, by)),
     );
     return { count };
-  } catch (e) {
-    console.error("importOsmAction", e);
-    return { error: (e as Error).message || "The pull didn't work." };
-  }
+  });
 }
 
 export async function importFileAction(
   courseId: string,
   features: NewFeature[],
-): Promise<{ count: number }> {
-  const by = await canManage(courseId);
-  if (!Array.isArray(features) || !features.length)
-    throw new Error("No outlines were found in that file.");
-  if (features.length > MAX_FEATURES)
-    throw new Error(
-      `That file has ${features.length} shapes; the limit is ${MAX_FEATURES}.`,
+) {
+  return safe(async () => {
+    const by = await canManage(courseId);
+    if (!Array.isArray(features) || !features.length)
+      throw new Error("No outlines were found in that file.");
+    if (features.length > MAX_FEATURES)
+      throw new Error(
+        `That file has ${features.length} shapes; the limit is ${MAX_FEATURES}.`,
+      );
+    const count = await replaceSource(
+      courseId,
+      "import",
+      features.map((f) => clean(f, "import", courseId, by)),
     );
-  const count = await replaceSource(
-    courseId,
-    "import",
-    features.map((f) => clean(f, "import", courseId, by)),
-  );
-  if (!count) throw new Error("No usable outlines were found in that file.");
-  return { count };
+    if (!count) throw new Error("No usable outlines were found in that file.");
+    return { count };
+  });
 }
 
 export async function saveFeatureAction(
@@ -180,53 +138,61 @@ export async function saveFeatureAction(
     name?: string | null;
     geom: Shape;
   },
-): Promise<{ id: string; area_m2: number }> {
-  const by = await canManage(courseId);
-  const row = clean({ ...f, name: f.name ?? null }, "drawn", courseId, by);
-  if (!row) throw new Error("That outline isn't a valid shape.");
-  const db = supabaseAdmin();
-  if (id) {
-    // Editing keeps where a shape came from (OpenStreetMap, a file or drawn).
-    const { source: _s, created_by: _c, source_ref: _r, ...rest } = row;
-    void _s;
-    void _c;
-    void _r;
+) {
+  return safe(async () => {
+    const by = await canManage(courseId);
+    const row = clean({ ...f, name: f.name ?? null }, "drawn", courseId, by);
+    if (!row) throw new Error("That outline isn't a valid shape.");
+    const db = supabaseAdmin();
+    if (id) {
+      // Editing keeps where a shape came from (OpenStreetMap, a file or drawn).
+      const { source: _s, created_by: _c, source_ref: _r, ...rest } = row;
+      void _s;
+      void _c;
+      void _r;
+      const { data, error } = await db
+        .from("course_features")
+        .update({ ...rest, updated_at: new Date().toISOString() })
+        .eq("id", id)
+        .eq("course_id", courseId)
+        .select("id, area_m2")
+        .single();
+      if (error) throw new Error(error.message);
+      revalidatePath(`/courses/${courseId}/layout`);
+      return { id: data.id, area_m2: Number(data.area_m2) };
+    }
     const { data, error } = await db
       .from("course_features")
-      .update({ ...rest, updated_at: new Date().toISOString() })
-      .eq("id", id)
-      .eq("course_id", courseId)
+      .insert(row)
       .select("id, area_m2")
       .single();
     if (error) throw new Error(error.message);
     revalidatePath(`/courses/${courseId}/layout`);
     return { id: data.id, area_m2: Number(data.area_m2) };
-  }
-  const { data, error } = await db
-    .from("course_features")
-    .insert(row)
-    .select("id, area_m2")
-    .single();
-  if (error) throw new Error(error.message);
-  revalidatePath(`/courses/${courseId}/layout`);
-  return { id: data.id, area_m2: Number(data.area_m2) };
+  });
 }
 
 export async function deleteFeatureAction(courseId: string, id: string) {
-  await canManage(courseId);
-  await supabaseAdmin()
-    .from("course_features")
-    .delete()
-    .eq("id", id)
-    .eq("course_id", courseId);
-  revalidatePath(`/courses/${courseId}/layout`);
+  return safe(async () => {
+    await canManage(courseId);
+    await supabaseAdmin()
+      .from("course_features")
+      .delete()
+      .eq("id", id)
+      .eq("course_id", courseId);
+    revalidatePath(`/courses/${courseId}/layout`);
+    return {};
+  });
 }
 
 export async function clearDrawingAction(courseId: string) {
-  await canManage(courseId);
-  await supabaseAdmin()
-    .from("course_features")
-    .delete()
-    .eq("course_id", courseId);
-  revalidatePath(`/courses/${courseId}/layout`);
+  return safe(async () => {
+    await canManage(courseId);
+    await supabaseAdmin()
+      .from("course_features")
+      .delete()
+      .eq("course_id", courseId);
+    revalidatePath(`/courses/${courseId}/layout`);
+    return {};
+  });
 }
