@@ -5,7 +5,9 @@ import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
 import { getMe } from "@/lib/people";
 import { getCourseAccess } from "@/lib/shell";
 import {
+  COURSE_ROLES,
   PERMISSION_LABELS,
+  ROLE_LABELS,
   ROLE_DEFAULT_PERMISSIONS,
   effectivePermissions,
   type CoursePermission,
@@ -19,7 +21,9 @@ import { WeekTemplateEditor } from "@/components/crew/WeekTemplateEditor";
 import { SkillsEditor } from "@/components/crew/SkillsEditor";
 import { GroupToggles } from "@/components/crew/GroupToggles";
 import { TimeOffEditor } from "@/components/crew/TimeOffEditor";
-import { setPermissionAction, setStatusAction } from "../actions";
+import { PersonDetailsInline } from "@/components/crew/PersonDetailsInline";
+import { removalReach } from "@/lib/manage-people";
+import { setPermissionAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +67,8 @@ export default async function PersonPage({
     { data: member },
     { data: grants },
     { data: offRows },
+    { data: canEditPerson },
+    reach,
   ] = await Promise.all([
     loadCrew(db, courseId),
     userDb.rpc("has_course_permission", { c: courseId, p: "add_people" }),
@@ -88,6 +94,8 @@ export default async function PersonPage({
       .eq("person_id", personId)
       .gte("ends_on", new Date().toISOString().slice(0, 10))
       .order("starts_on"),
+    userDb.rpc("can_edit_person", { target: personId }),
+    removalReach(courseId, personId),
   ]);
   const idx = crew.people.findIndex((p) => p.personId === personId);
   const p = crew.people[idx];
@@ -97,6 +105,15 @@ export default async function PersonPage({
   const canCrew = !!canAdd || !!canSchedule;
   const manageable = !!canAdd && (p.role !== "superintendent" || isStaff);
   const off = p.status === "deactivated";
+  const isSelf = me.personId === personId;
+  // Role: whoever manages them here, but not their own (except staff), and
+  // only staff deal in superintendents (as the database enforces).
+  const roleEditable = manageable && (!isSelf || isStaff);
+  const roleOptions = COURSE_ROLES.filter(
+    (r) => isStaff || r !== "superintendent",
+  ).map((r) => ({ value: r, label: ROLE_LABELS[r] }));
+  const editContact = !!canEditPerson;
+  const inline = editContact || manageable;
   const granted = (grants ?? []).map((g) => g.permission as CoursePermission);
   const can = effectivePermissions(p.role as CourseRole, granted);
   const own = new Set(ROLE_DEFAULT_PERMISSIONS[p.role as CourseRole]);
@@ -148,29 +165,86 @@ export default async function PersonPage({
         { k: "Phone", v: p.phone },
         { k: "Email", v: p.email },
       ],
-      groups: [
-        {
-          title: "Contact",
-          fields: [
-            { k: "Phone", v: p.phone },
-            { k: "Email", v: p.email },
-            { k: "Language", v: language },
-          ],
-        },
-        {
-          title: `At ${access.course.name}`,
-          fields: [
-            { k: "Role", v: p.roleLabel },
-            { k: "Last signed in", v: lastSignIn ? date(lastSignIn) : null },
-            { k: "Added", v: date(member.added_at) },
-            { k: "Added by", v: addedBy },
+      groups: inline
+        ? []
+        : [
             {
-              k: "Deactivated",
-              v: member.deactivated_at ? date(member.deactivated_at) : null,
+              title: "Contact",
+              fields: [
+                { k: "Phone", v: p.phone },
+                { k: "Email", v: p.email },
+                { k: "Language", v: language },
+              ],
+            },
+            {
+              title: `At ${access.course.name}`,
+              fields: [
+                { k: "Role", v: p.roleLabel },
+                { k: "Last signed in", v: lastSignIn ? date(lastSignIn) : null },
+                { k: "Added", v: date(member.added_at) },
+                { k: "Added by", v: addedBy },
+                {
+                  k: "Deactivated",
+                  v: member.deactivated_at ? date(member.deactivated_at) : null,
+                },
+              ],
             },
           ],
-        },
-      ],
+      extra: inline ? (
+        <PersonDetailsInline
+          courseId={courseId}
+          personId={personId}
+          name={p.name}
+          groups={[
+            {
+              title: "Contact",
+              rows: [
+                { field: editContact ? "name" : undefined, label: "Name", value: p.name },
+                { field: editContact ? "phone" : undefined, label: "Phone", value: p.phone },
+                { field: editContact ? "email" : undefined, label: "Email", value: p.email },
+                {
+                  field: editContact ? "language" : undefined,
+                  label: "Language",
+                  value: p.language,
+                  shown: language,
+                  options: LANGUAGES.map((l) => ({ value: l.code, label: l.label })),
+                },
+              ],
+            },
+            {
+              title: `At ${access.course.name}`,
+              rows: [
+                {
+                  field: roleEditable ? "role" : undefined,
+                  label: "Role",
+                  value: p.role,
+                  shown: p.roleLabel,
+                  options: roleOptions,
+                },
+                { label: "Last signed in", value: lastSignIn ? date(lastSignIn) : null },
+                { label: "Added", value: date(member.added_at) },
+                { label: "Added by", value: addedBy ?? null },
+                {
+                  label: "Deactivated",
+                  value: member.deactivated_at ? date(member.deactivated_at) : null,
+                },
+              ],
+            },
+          ]}
+          manage={
+            manageable && !isSelf
+              ? {
+                  deactivated: off,
+                  canDeactivate: true,
+                  canRemove: true,
+                  courseName: access.course.name,
+                  otherCourses: reach.otherCourses,
+                  deletesAccount: reach.deletesAccount,
+                }
+              : undefined
+          }
+        />
+      ) : undefined,
     },
     {
       id: "week",
@@ -298,11 +372,6 @@ export default async function PersonPage({
               </div>
             </div>
           )}
-          <form action={setStatusAction.bind(null, courseId, personId, off)}>
-            <button className={`btn text-sm ${off ? "" : "text-[var(--bad)]"}`}>
-              {off ? "Reactivate" : "Deactivate"}
-            </button>
-          </form>
         </div>
       ) : undefined,
     },

@@ -206,6 +206,9 @@ export async function ensureClerkAccount(
 
 // Clerk's own explanation, e.g. "phone number is not allowed for this country".
 function clerkMessage(e: unknown): string {
+  return rawClerkMessage(e).replace(/[.\s]+$/, "");
+}
+function rawClerkMessage(e: unknown): string {
   const errs = (e as { errors?: { longMessage?: string; message?: string }[] })
     ?.errors;
   return (
@@ -344,4 +347,322 @@ export function explainDbError(err: { code?: string; message: string }) {
   if (err.code === "23514")
     return new ManageError("Check the phone number and email.");
   return new Error(err.message);
+}
+
+// ---- Editing and removing people from their page ----
+
+export type PersonField = "name" | "phone" | "email" | "language" | "role";
+
+type PersonRow = {
+  full_name: string;
+  phone: string | null;
+  email: string | null;
+  preferred_language: string;
+  clerk_user_id: string | null;
+};
+
+// Changes one detail of a person. Name, phone, email and language belong to
+// the person (the same at every course); role belongs to their place at this
+// course. Phone and email are also how they sign in, so their Clerk account
+// is changed first: if Clerk refuses, nothing is saved and its reason is
+// shown, unless they can still sign in another way (then it's a warning).
+export async function updatePersonField(
+  courseId: string,
+  personId: string,
+  field: PersonField,
+  raw: string,
+  languages: readonly string[],
+): Promise<{ warning?: string }> {
+  const db = await supabaseForUser();
+  const admin = supabaseAdmin();
+
+  if (field === "role") {
+    const role = raw as CourseRole;
+    if (!COURSE_ROLES.includes(role)) throw new ManageError("Pick a role.");
+    const [{ data: isStaff }, me] = await Promise.all([
+      db.rpc("is_spectre_staff"),
+      myPersonId(db),
+    ]);
+    if (me === personId && !isStaff)
+      throw new ManageError("You can't change your own role.");
+    if (role === "superintendent" && !isStaff)
+      throw new ManageError("Only Spectre staff can make someone a superintendent.");
+    const { data, error } = await db
+      .from("course_members")
+      .update({ role })
+      .eq("course_id", courseId)
+      .eq("person_id", personId)
+      .select("person_id");
+    if (error) throw explainDbError(error);
+    if (!data?.length)
+      throw new ManageError("You don't have permission to change their role.");
+    return {};
+  }
+
+  const { data: allowed, error: permErr } = await db.rpc("can_edit_person", {
+    target: personId,
+  });
+  if (permErr) throw permErr;
+  if (!allowed)
+    throw new ManageError(
+      "You can't change this person's details. They may also work at a course you don't manage; ask Spectre staff.",
+    );
+  const { data: before, error: readErr } = await admin
+    .from("people")
+    .select("full_name, phone, email, preferred_language, clerk_user_id")
+    .eq("id", personId)
+    .single<PersonRow>();
+  if (readErr) throw readErr;
+
+  let patch: Partial<PersonRow>;
+  let warning: string | undefined;
+  if (field === "name") {
+    const name = raw.trim().replace(/\s+/g, " ").slice(0, 120);
+    if (!name) throw new ManageError("Enter a name.");
+    if (name === before.full_name) return {};
+    patch = { full_name: name };
+  } else if (field === "language") {
+    if (!languages.includes(raw)) throw new ManageError("Pick a language.");
+    if (raw === before.preferred_language) return {};
+    patch = { preferred_language: raw };
+  } else {
+    const value = field === "phone" ? normalizePhone(raw) : normalizeEmail(raw);
+    if (value === before[field]) return {};
+    const other = field === "phone" ? before.email : before.phone;
+    if (!value && !other)
+      throw new ManageError(
+        "They need a phone number or an email to sign in. Add the other one first.",
+      );
+    if (value) {
+      const { data: taken } = await admin
+        .from("people")
+        .select("full_name")
+        .eq(field, value)
+        .neq("id", personId)
+        .limit(1);
+      if (taken?.length)
+        throw new ManageError(
+          `${taken[0].full_name} already uses that ${field === "phone" ? "phone number" : "email"} in Spectre.`,
+        );
+    }
+    if (before.clerk_user_id)
+      warning = await changeSignIn(before.clerk_user_id, field, before[field], value);
+    patch = { [field]: value };
+  }
+
+  const { data, error } = await db
+    .from("people")
+    .update(patch)
+    .eq("id", personId)
+    .select("id");
+  if (error) throw explainDbError(error);
+  if (!data?.length)
+    throw new ManageError("You don't have permission to change their details.");
+
+  if (field === "name" && before.clerk_user_id) {
+    const [firstName, ...rest] = patch.full_name!.split(" ");
+    try {
+      const clerk = await clerkClient();
+      await clerk.users.updateUser(before.clerk_user_id, {
+        firstName,
+        lastName: rest.join(" "),
+      });
+    } catch (e) {
+      console.error("Clerk name update failed", clerkMessage(e));
+    }
+  }
+  return { warning };
+}
+
+// Puts a new phone or email on someone's Clerk account (marked verified, as
+// when they were added) and takes the old one off, so the old number or inbox
+// can no longer sign in as them.
+async function changeSignIn(
+  clerkUserId: string,
+  field: "phone" | "email",
+  oldValue: string | null,
+  newValue: string | null,
+): Promise<string | undefined> {
+  const clerk = await clerkClient();
+  const user = await clerk.users.getUser(clerkUserId);
+  const phones = user.phoneNumbers.map((p) => ({ id: p.id, v: p.phoneNumber }));
+  const emails = user.emailAddresses.map((e) => ({
+    id: e.id,
+    v: e.emailAddress.toLowerCase(),
+  }));
+  const mine = field === "phone" ? phones : emails;
+  const others = field === "phone" ? emails : phones;
+  const label = field === "phone" ? "phone number" : "email";
+
+  let warning: string | undefined;
+  let added = mine.some((x) => x.v === newValue);
+  if (newValue && !added) {
+    try {
+      if (field === "phone")
+        await clerk.phoneNumbers.createPhoneNumber({
+          userId: clerkUserId,
+          phoneNumber: newValue,
+          verified: true,
+          primary: true,
+        });
+      else
+        await clerk.emailAddresses.createEmailAddress({
+          userId: clerkUserId,
+          emailAddress: newValue,
+          verified: true,
+          primary: true,
+        });
+      added = true;
+    } catch (e) {
+      const why = clerkMessage(e);
+      console.error(`Clerk ${field} change failed`, why, e);
+      if (!others.length)
+        throw new ManageError(
+          `Not saved: the sign-in service refused that ${label} (${why}).`,
+        );
+      warning = `Saved, but they can't sign in with this ${label} (${why}). They'll sign in with their ${field === "phone" ? "email" : "phone"}.`;
+    }
+  }
+
+  if (!newValue && !others.length)
+    throw new ManageError(
+      `Not saved: this ${label} is their only way to sign in.`,
+    );
+
+  // Take the old one off, so it can no longer sign in as them.
+  for (const x of mine) {
+    if (!oldValue || x.v !== oldValue || x.v === newValue) continue;
+    try {
+      if (field === "phone") await clerk.phoneNumbers.deletePhoneNumber(x.id);
+      else await clerk.emailAddresses.deleteEmailAddress(x.id);
+    } catch (e) {
+      const why = clerkMessage(e);
+      console.error(`Clerk old ${field} removal failed`, why, e);
+      warning = `Saved, but their old ${label} could still sign in (${why}).`;
+    }
+  }
+  return warning;
+}
+
+// What removing someone from a course will do: if this is their only course
+// (and they aren't Spectre staff or a partner admin), their whole Spectre
+// account and sign-in go too.
+export async function removalReach(courseId: string, personId: string) {
+  const admin = supabaseAdmin();
+  const [{ count: elsewhere }, { data: person }, { count: partner }] =
+    await Promise.all([
+      admin
+        .from("course_members")
+        .select("*", { count: "exact", head: true })
+        .eq("person_id", personId)
+        .neq("course_id", courseId),
+      admin
+        .from("people")
+        .select("is_spectre_staff, clerk_user_id")
+        .eq("id", personId)
+        .single(),
+      admin
+        .from("partner_admins")
+        .select("*", { count: "exact", head: true })
+        .eq("person_id", personId),
+    ]);
+  return {
+    otherCourses: elsewhere ?? 0,
+    deletesAccount:
+      !elsewhere && !person?.is_spectre_staff && !partner,
+    clerkUserId: (person?.clerk_user_id as string | null) ?? null,
+  };
+}
+
+// Removes someone from a course: their membership, extra permissions, crew
+// groups, booked days off and open run sheet lines there. Logged hours stay
+// with the course. If they're left with no course at all, their person record
+// and Clerk account are deleted (that takes their logged hours with it).
+// Deactivating is the way to keep someone's history.
+export async function removePersonFromCourse(
+  courseId: string,
+  personId: string,
+): Promise<{ deletedAccount: boolean; warning?: string }> {
+  const db = await supabaseForUser();
+  const me = await myPersonId(db);
+  if (me === personId)
+    throw new ManageError("You can't remove yourself from a course.");
+  const reach = await removalReach(courseId, personId);
+
+  const { data, error } = await db
+    .from("course_members")
+    .delete()
+    .eq("course_id", courseId)
+    .eq("person_id", personId)
+    .select("person_id");
+  if (error) throw explainDbError(error);
+  if (!data?.length)
+    throw new ManageError("You don't have permission to remove this person.");
+
+  const admin = supabaseAdmin();
+  await Promise.all([
+    admin
+      .from("crew_group_members")
+      .delete()
+      .eq("course_id", courseId)
+      .eq("person_id", personId),
+    admin
+      .from("time_off")
+      .delete()
+      .eq("course_id", courseId)
+      .eq("person_id", personId),
+    admin
+      .from("job_assignments")
+      .delete()
+      .eq("course_id", courseId)
+      .eq("person_id", personId)
+      .eq("status", "open")
+      .is("hours", null),
+  ]);
+
+  if (!reach.deletesAccount) {
+    // Still somewhere else: just make sure a fully deactivated person stays locked.
+    if (reach.clerkUserId) {
+      const { count } = await admin
+        .from("course_members")
+        .select("*", { count: "exact", head: true })
+        .eq("person_id", personId)
+        .neq("status", "deactivated");
+      if (!count) {
+        try {
+          await (await clerkClient()).users.lockUser(reach.clerkUserId);
+        } catch {}
+      }
+    }
+    return { deletedAccount: false };
+  }
+
+  if (reach.clerkUserId) {
+    try {
+      await (await clerkClient()).users.deleteUser(reach.clerkUserId);
+    } catch (e) {
+      const status = (e as { status?: number })?.status;
+      if (status !== 404) {
+        const why = clerkMessage(e);
+        console.error("Clerk deleteUser failed", why, e);
+        try {
+          await (await clerkClient()).users.lockUser(reach.clerkUserId);
+        } catch {}
+        // Keep the person record so the sign-in account can be found again.
+        return {
+          deletedAccount: false,
+          warning: `They're off this course, but their sign-in account couldn't be deleted (${why}), so it was locked instead.`,
+        };
+      }
+    }
+  }
+  const { error: delErr } = await admin.from("people").delete().eq("id", personId);
+  if (delErr) {
+    console.error("person delete failed", delErr);
+    return {
+      deletedAccount: false,
+      warning: "They're off this course, but their Spectre record couldn't be deleted.",
+    };
+  }
+  return { deletedAccount: true };
 }
