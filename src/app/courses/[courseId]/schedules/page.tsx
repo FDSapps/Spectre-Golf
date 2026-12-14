@@ -163,7 +163,7 @@ export default async function SchedulesPage({
     db
       .from("jobs")
       .select(
-        "id, work_date, slot, name, category, areas, notes, program_task_id, sort, job_assignments(id, person_id, equipment_id, status, reason, hours, person:people(full_name), machine:equipment(name, unit_no))",
+        "id, work_date, slot, start_time, name, category, areas, notes, program_task_id, sort, job_assignments(id, person_id, equipment_id, status, reason, hours, person:people(full_name), machine:equipment(name, unit_no))",
       )
       .eq("course_id", courseId)
       .gte("work_date", from)
@@ -234,6 +234,7 @@ export default async function SchedulesPage({
     category: j.category,
     areas: j.areas ?? [],
     notes: j.notes,
+    startTime: j.start_time ? String(j.start_time).slice(0, 5) : null,
     fromProgram: !!j.program_task_id,
     assignments: (j.job_assignments ?? [])
       .map((a) => {

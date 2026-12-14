@@ -348,6 +348,27 @@ export async function saveJobAction(
   done(courseId);
 }
 
+// Sets or clears a job's start time ("06:30"); the slot follows it.
+export async function setJobTimeAction(
+  courseId: string,
+  id: string,
+  time: string | null,
+) {
+  await canSchedule(courseId);
+  const t = time && /^\d{2}:\d{2}$/.test(time) ? time : null;
+  const patch: { start_time: string | null; slot?: string } = {
+    start_time: t,
+  };
+  if (t) patch.slot = t < "12:00" ? "am" : "pm";
+  const { error } = await supabaseAdmin()
+    .from("jobs")
+    .update(patch)
+    .eq("id", id)
+    .eq("course_id", courseId);
+  if (error) throw new Error(error.message);
+  done(courseId);
+}
+
 export async function deleteJobAction(courseId: string, id: string) {
   await canSchedule(courseId);
   await supabaseAdmin()

@@ -19,6 +19,7 @@ export type PlanJob = {
   category: string;
   areas: string[];
   notes: string | null;
+  startTime?: string | null; // "06:30", optional
   fromProgram: boolean;
   assignments: Assignment[];
 };
