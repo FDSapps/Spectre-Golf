@@ -17,7 +17,7 @@ async function vapid() {
   if (!pub.data || !priv.data) throw new Error("Notification keys are missing");
   keys = { publicKey: pub.data as string, privateKey: priv.data as string };
   webpush.setVapidDetails(
-    "https://spectre-golf.vercel.app",
+    "https://app.spectre-golf.com",
     keys.publicKey,
     keys.privateKey,
   );
