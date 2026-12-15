@@ -38,15 +38,17 @@ const EMPTY: StaffProfile = { jobTitle: null, startedOn: null, location: null, s
 // profiles table exists.
 export async function loadStaff(): Promise<{ staff: StaffMember[]; profilesReady: boolean; courseCount: number }> {
   const db = await supabaseForUser();
-  const [{ data: people }, profiles, { count: courseCount }] = await Promise.all([
+  const [{ data: people, error: peopleError }, profiles, { count: courseCount }] = await Promise.all([
     db
       .from("people")
-      .select("id, full_name, phone, email, preferred_language, clerk_user_id, created_at, added_by:people!people_created_by_fkey(full_name)")
+      .select("id, full_name, phone, email, preferred_language, clerk_user_id, created_at, added_by:created_by(full_name)")
       .eq("is_spectre_staff", true)
       .order("full_name"),
     db.from("staff_profiles").select("person_id, job_title, started_on, location, skills, bio, photo_path"),
     db.from("courses").select("id", { count: "exact", head: true }),
   ]);
+  // A failed read must not look like "no staff": surface it.
+  if (peopleError) throw new Error(`Couldn't load Spectre staff: ${peopleError.message}`);
   const rows = (people ?? []) as unknown as {
     id: string;
     full_name: string;
