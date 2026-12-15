@@ -4,9 +4,13 @@ import { revalidatePath } from "next/cache";
 import {
   addPersonToCourse,
   ManageError,
+  removePersonFromCourse,
   setExtraPermission,
   setMemberStatus,
+  updatePersonField,
+  type PersonField,
 } from "@/lib/manage-people";
+import { LANGUAGES } from "@/lib/i18n";
 import type { CoursePermission, CourseRole } from "@/lib/access";
 import { syncCourseChatQuietly } from "@/lib/stream";
 import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
@@ -62,6 +66,48 @@ export async function setStatusAction(
   revalidatePath(`/courses/${courseId}/people`);
   revalidatePath(`/courses/${courseId}`);
   revalidatePath(`/courses/${courseId}/people/${personId}`);
+}
+
+// One detail changed in place on the person's page.
+export async function updatePersonFieldAction(
+  courseId: string,
+  personId: string,
+  field: PersonField,
+  value: string,
+): Promise<{ error?: string; warning?: string }> {
+  try {
+    const { warning } = await updatePersonField(
+      courseId,
+      personId,
+      field,
+      value,
+      LANGUAGES.map((l) => l.code),
+    );
+    // Name, language and role all show up in chat.
+    await syncCourseChatQuietly(courseId);
+    revalidatePath(`/courses/${courseId}/people`);
+    revalidatePath(`/courses/${courseId}`);
+    revalidatePath(`/courses/${courseId}/people/${personId}`);
+    return { warning };
+  } catch (e) {
+    return friendly(e);
+  }
+}
+
+export async function removePersonAction(
+  courseId: string,
+  personId: string,
+): Promise<{ error?: string; warning?: string; deletedAccount?: boolean }> {
+  try {
+    const r = await removePersonFromCourse(courseId, personId);
+    await syncCourseChatQuietly(courseId);
+    revalidatePath(`/courses/${courseId}/people`);
+    revalidatePath(`/courses/${courseId}`);
+    revalidatePath(`/courses/${courseId}/schedules`);
+    return r;
+  } catch (e) {
+    return friendly(e);
+  }
 }
 
 export async function setPermissionAction(

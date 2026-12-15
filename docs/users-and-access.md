@@ -65,3 +65,10 @@ Any course permission can be granted to one person at one course on top of their
 - **Clients & Courses** (`/clients`): clients are ownership groups (the `organizations` table); each client lists its courses. Add clients, rename them, and add courses with their first superintendent.
 - **Course settings** (`/courses/<id>/settings`): Spectre staff and anyone with "Edit course settings". Only staff can move a course to another client.
 - Phone boxes have a country picker that adds the country code; time zones are picked from a list.
+
+## Editing and removing people (Dec 14 2026)
+- Everything on a person's Details card is edited in place: click a value (pencil on hover), Enter or Save keeps it, Esc cancels. Name, phone, email and language belong to the person everywhere; role belongs to this course.
+- **Who can edit contact details** (`can_edit_person` in `20261214180000_edit_remove_people.sql`): Spectre staff; the person themselves; or someone with Add people at *every* course the person belongs to, when the person isn't a superintendent, Spectre staff or a partner admin. Phone and email are sign-in identifiers, so a manager at one course can't take over the sign-in of someone who also works elsewhere.
+- **Role**: anyone who manages them here, never their own; only Spectre staff deal in superintendents.
+- **Phone or email changes** go to Clerk first (new one added as verified, old one removed so it stops working). If Clerk refuses (e.g. a country it can't text), nothing is saved unless they can still sign in another way; then it saves with a warning that shows Clerk's reason. Someone must keep at least one of phone or email.
+- **Deactivate** keeps history (seasonal staff). **Remove from course** drops their membership, permissions, crew groups, days off and open run sheet lines there; logged hours stay. If it was their only course (and they aren't staff or a partner admin) it becomes **Delete person**: their Clerk account and Spectre record go, logged hours included. Both ask once, in place, saying exactly what goes. Nobody removes themselves.

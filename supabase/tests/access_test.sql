@@ -136,5 +136,41 @@ do $$ begin
   assert (select count(*) from courses) = 0, 'deactivated crew still sees the course';
 end $$;
 
+-- Editing people (20261214180000): the assistant (with add_people at Ridgeview)
+-- can edit crew who only work at Ridgeview, but not someone who also works at
+-- another course, not the superintendent, and never the sign-in link.
+select pg_temp.as_user('user_asst');
+do $$ begin
+  update people set email = 'crew1@example.com' where id = '10000000-0000-0000-0000-000000000004';
+  assert (select email from people where id = '10000000-0000-0000-0000-000000000004') = 'crew1@example.com', 'assistant could not edit their crew';
+  update people set full_name = 'Hijack' where id = '10000000-0000-0000-0000-000000000005';
+  assert (select full_name from people where id = '10000000-0000-0000-0000-000000000005') = 'Crew Two', 'assistant edited someone from another course';
+  update people set phone = '+15125559999' where id = '10000000-0000-0000-0000-000000000002';
+  assert (select phone from people where id = '10000000-0000-0000-0000-000000000002') = '+15125550100', 'assistant edited the superintendent';
+end $$;
+do $$ begin
+  update people set clerk_user_id = 'user_evil' where id = '10000000-0000-0000-0000-000000000004';
+  raise exception 'assistant changed a sign-in link';
+exception when raise_exception then
+  if sqlerrm not like 'only the server%' then raise; end if;
+end $$;
+-- Removing from a course: crew yes, the superintendent no
+do $$ begin
+  delete from course_members where course_id = '20000000-0000-0000-0000-000000000001'
+    and person_id = '10000000-0000-0000-0000-000000000002';
+  assert exists (select 1 from course_members where course_id = '20000000-0000-0000-0000-000000000001'
+    and person_id = '10000000-0000-0000-0000-000000000002'), 'assistant removed the superintendent';
+  delete from course_members where course_id = '20000000-0000-0000-0000-000000000001'
+    and person_id = '10000000-0000-0000-0000-000000000004';
+  assert not exists (select 1 from course_members where course_id = '20000000-0000-0000-0000-000000000001'
+    and person_id = '10000000-0000-0000-0000-000000000004'), 'assistant could not remove crew';
+end $$;
+-- The superintendent can edit their own people and themselves
+select pg_temp.as_user('user_super');
+do $$ begin
+  assert can_edit_person('10000000-0000-0000-0000-000000000003'), 'superintendent should edit their assistant';
+  assert can_edit_person('10000000-0000-0000-0000-000000000002'), 'people can edit themselves';
+end $$;
+
 reset role;
 select 'ALL ACCESS TESTS PASSED' as result;
