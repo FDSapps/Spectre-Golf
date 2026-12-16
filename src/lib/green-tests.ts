@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "@/lib/supabase";
 import { feetInches } from "@/lib/deacon";
+import { addDays, loadTests, localDay } from "@/lib/deacon-data";
 import type { SectionCard, Tone } from "@/components/SectionCards";
 
 // Intelligence cards built from green tests (USGA Deacon today): green
@@ -35,17 +36,9 @@ export async function greenTestCards(
   timezone: string,
 ): Promise<SectionCard[]> {
   const admin = supabaseAdmin();
-  const since = new Date(Date.now() - 45 * 864e5).toISOString();
-  const [{ data: rows }, { data: tRows }, { count: allCount }] = await Promise.all([
-    admin
-      .from("green_tests")
-      .select(
-        "kind, surface_name, hole, tested_at, moisture_pct, temperature_f, salinity_ds_m, green_speed_in, smoothness, trueness, firmness, clipping_yield, clipping_yield_unit",
-      )
-      .eq("course_id", courseId)
-      .gte("tested_at", since)
-      .order("tested_at", { ascending: false })
-      .limit(5000),
+  const today = localDay(new Date().toISOString(), timezone);
+  const [rows, { data: tRows }, { count: allCount }] = await Promise.all([
+    loadTests(admin, courseId, { from: addDays(today, -44), to: today }, timezone),
     admin
       .from("external_targets")
       .select("metric, start_date, low, high")
@@ -53,7 +46,7 @@ export async function greenTestCards(
       .order("start_date", { ascending: false }),
     admin.from("green_tests").select("id", { count: "exact", head: true }).eq("course_id", courseId),
   ]);
-  const tests = (rows ?? []) as Test[];
+  const tests = rows as Test[];
   if (!allCount) return [];
 
   // The newest target per metric.
@@ -164,6 +157,7 @@ export async function greenTestCards(
       },
     ],
     note: source,
+    actions: [{ label: "Greens report", href: `/courses/${courseId}/data/deacon` }],
   });
 
   // ---- Soil: moisture meter ----
@@ -221,6 +215,7 @@ export async function greenTestCards(
       },
     ],
     note: `${source} Each green's value is the average of about five spots; the spots' GPS points are saved too.`,
+    actions: [{ label: "Greens report", href: `/courses/${courseId}/data/deacon` }],
   });
 
   // ---- Clipping yield ----
@@ -247,6 +242,7 @@ export async function greenTestCards(
         },
       ],
       note: source,
+      actions: [{ label: "Greens report", href: `/courses/${courseId}/data/deacon` }],
     });
 
   return cards;
