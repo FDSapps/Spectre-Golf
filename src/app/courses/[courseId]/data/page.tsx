@@ -141,6 +141,9 @@ export default async function DataPage({
             ],
           },
         ],
+        actions: [
+          { label: "Open greens report", href: `/courses/${courseId}/data/deacon`, primary: true },
+        ],
         tables: [
           {
             title: "Recent pulls",
