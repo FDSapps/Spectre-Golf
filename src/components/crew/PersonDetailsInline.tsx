@@ -47,8 +47,15 @@ export function PersonDetailsInline({
   const [editing, setEditing] = useState<PersonField | null>(null);
   const [notice, setNotice] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
 
+  const anyEditable = groups.some((g) => g.rows.some((r) => r.field));
   return (
     <div className="flex flex-col gap-4">
+      {anyEditable && !notice && (
+        <p className="flex items-center gap-1.5 text-sm text-[var(--ink-2)]">
+          <Pencil />
+          Click any underlined value to change it.
+        </p>
+      )}
       {notice && (
         <p
           role="status"
@@ -186,7 +193,7 @@ function InlineRow({
               className="group -mx-1.5 flex w-[calc(100%+12px)] min-h-8 items-center gap-2 rounded-md px-1.5 text-left hover:bg-[var(--soft)]"
               aria-label={`Edit ${row.label.toLowerCase()}`}
             >
-              <span className={`min-w-0 flex-1 ${shown ? "" : "text-[var(--ink-3)]"}`}>
+              <span className={`min-w-0 flex-1 underline decoration-dotted decoration-[var(--hair-2)] underline-offset-4 group-hover:decoration-[var(--accent)] ${shown ? "" : "text-[var(--ink-3)]"}`}>
                 {shown || "Add"}
               </span>
               <Pencil />
@@ -286,7 +293,7 @@ function Pencil() {
     <svg
       aria-hidden
       viewBox="0 0 16 16"
-      className="h-3.5 w-3.5 shrink-0 text-[var(--ink-2)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 max-md:opacity-60"
+      className="h-3.5 w-3.5 shrink-0 text-[var(--ink-3)] transition-colors group-hover:text-[var(--accent)]"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.5"
