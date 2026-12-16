@@ -314,7 +314,7 @@ function Tile({
       const better = good ? (good === "up" ? d > 0 : d < 0) : null;
       change = (
         <span style={{ color: better == null ? "var(--ink-2)" : better ? "var(--ok)" : "var(--warn)" }}>
-          {d > 0 ? "▲" : "▼"} {diff ? diff(d) : `${Math.round(rel * 100)}%`} from {show(b)}
+          {d > 0 ? "▲" : "▼"} {diff ? diff(d) : rel >= 1 ? `${fmt(v / b, 1)}×` : `${Math.round(rel * 100)}%`} from {show(b)}
         </span>
       );
     }
@@ -368,8 +368,16 @@ function Trend({
   const y = (v: number) => T + ((hi - v) * (H - T - B)) / (hi - lo);
   const ticks = [lo + pad, (lo + hi) / 2, hi - pad];
   const month = (w: string) => new Date(`${w}T12:00:00Z`).toLocaleDateString("en-US", { month: "short" });
-  const monthStarts = pts.map((p, i) => ({ i, m: month(p.w) })).filter((p, i, a) => i === 0 || a[i - 1].m !== p.m);
   const step = (W - L - R) / (pts.length - 1);
+  // Label each month where it starts, skipping one that would crowd the last label.
+  const monthStarts: { i: number; m: string }[] = [];
+  pts.forEach((p, i) => {
+    const m = month(p.w);
+    if (i > 0 && month(pts[i - 1].w) === m) return;
+    const prev = monthStarts.at(-1);
+    if (prev && (i - prev.i) * step < 28) monthStarts[monthStarts.length - 1] = { i, m };
+    else monthStarts.push({ i, m });
+  });
   const last = pts.at(-1)!;
   return (
     <div className="card p-3">
