@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
 import { findSource } from "@/lib/data-sources";
+import { headers } from "next/headers";
+import { hashToken, newToken } from "@/lib/deacon-token";
+import { deaconBookmarklet } from "@/lib/deacon-bookmark";
 
 const BUCKET = "course-files";
 const MAX = 50 * 1024 * 1024;
@@ -250,4 +253,51 @@ export async function removeIntegrationAction(
   if (!data) return;
   await admin.rpc("integration_delete", { p_integration: integrationId });
   revalidatePath(`/courses/${courseId}/data`);
+}
+
+// ---- USGA Deacon pull ----
+
+// Sets up the Deacon integration if needed and makes a new token, shown
+// once as a bookmark. Making a new one retires the old bookmark.
+export async function makeDeaconBookmarkAction(
+  courseId: string,
+): Promise<{ href: string } | { error: string }> {
+  const me = await canManage(courseId);
+  if (!me)
+    return { error: "Only the superintendent or Spectre staff can set up Deacon." };
+  const token = newToken();
+  const admin = supabaseAdmin();
+  const { data: existing } = await admin
+    .from("course_integrations")
+    .select("id")
+    .eq("course_id", courseId)
+    .eq("source", "deacon")
+    .maybeSingle();
+  const now = new Date().toISOString();
+  if (existing) {
+    const { error } = await admin
+      .from("course_integrations")
+      .update({ ingest_token_hash: hashToken(token), updated_at: now })
+      .eq("id", existing.id);
+    if (error) return { error: error.message };
+  } else {
+    const { error } = await admin.from("course_integrations").insert({
+      course_id: courseId,
+      kind: "account",
+      provider: "USGA Deacon",
+      source: "deacon",
+      schedule: "daily",
+      config: { url: "https://deacon.usga.org" },
+      ingest_token_hash: hashToken(token),
+      note: "Green tests (soil, roll, drop, clipping yield), copied by a bookmark run on deacon.usga.org until Deacon publishes an API.",
+      created_by: me,
+    });
+    if (error) return { error: error.message };
+  }
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  const proto = h.get("x-forwarded-proto") ?? "https";
+  const base = `${proto}://${host}`;
+  revalidatePath(`/courses/${courseId}/data`);
+  return { href: deaconBookmarklet(base, token) };
 }
