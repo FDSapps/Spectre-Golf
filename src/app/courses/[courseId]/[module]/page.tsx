@@ -16,6 +16,7 @@ import {
 } from "@/components/WeatherTables";
 import { supabaseAdmin } from "@/lib/supabase";
 import { unitsFor, weatherData, type WeatherData } from "@/lib/weather";
+import { greenTestCards } from "@/lib/green-tests";
 
 export const dynamic = "force-dynamic";
 
@@ -67,7 +68,20 @@ export default async function ModulePage({
   // or week), plus a full history card above Rain and ET balance.
   if (mod.key === "weather") cards = await weatherCards(courseId);
 
-  const attention: Attention[] = [
+  // Intelligence: green tests (USGA Deacon) come first once any exist.
+  let tested = false;
+  if (mod.key === "intelligence") {
+    const { data: c } = await supabaseAdmin()
+      .from("courses")
+      .select("timezone")
+      .eq("id", courseId)
+      .maybeSingle();
+    const green = await greenTestCards(courseId, c?.timezone || "UTC");
+    tested = green.length > 0;
+    cards = [...green, ...cards];
+  }
+
+  const attention: Attention[] = tested ? [] : [
     {
       title: "No data connected yet",
       detail: `${mod.label} fills in from: ${mod.sources.join(", ")}.`,

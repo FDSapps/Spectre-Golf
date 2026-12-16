@@ -10,12 +10,14 @@ import {
 } from "@/components/SectionCards";
 import { FileUpload } from "@/components/FileUpload";
 import { IntegrationForm } from "@/components/IntegrationForm";
+import { DeaconBookmark } from "@/components/DeaconBookmark";
 import {
   kindLabel,
   scheduleLabel,
   type IntegrationRow,
 } from "@/lib/integrations";
 import {
+  makeDeaconBookmarkAction,
   removeFileAction,
   removeIntegrationAction,
   saveIntegrationAction,
@@ -100,6 +102,8 @@ export default async function DataPage({
     .eq("course_id", courseId)
     .order("created_at");
   const integrations = (intRows ?? []) as IntegrationRow[];
+  const deacon = integrations.find((i) => i.source === "deacon");
+  const deaconCard = await deaconDetails(courseId, deacon?.id ?? null);
 
   const STATUS: Record<IntegrationRow["status"], SectionCard["pill"]> = {
     waiting: { label: "Waiting for first run", tone: "wait" },
@@ -111,6 +115,58 @@ export default async function DataPage({
     SOURCES.find((s) => s.key === k)?.label ?? "Other";
 
   const integrationCards: SectionCard[] = integrations.map((i) => {
+    if (i.source === "deacon")
+      return {
+        id: `int-${i.id}`,
+        title: i.provider,
+        subtitle: "Green tests, copied by a daily bookmark",
+        pill: STATUS[i.status] ?? STATUS.waiting,
+        facts: [],
+        more: "Details ›",
+        groups: [
+          {
+            title: "Copied so far",
+            fields: [
+              ...deaconCard.counts,
+              { k: "First test", v: deaconCard.first },
+              { k: "Latest test", v: deaconCard.latest },
+            ],
+          },
+          {
+            title: "Collecting",
+            fields: [
+              { k: "How", v: "Bookmark run on deacon.usga.org, signed in", wide: true },
+              { k: "Last run", v: i.last_run_at ? date(i.last_run_at) : "Not yet" },
+              { k: "Problem", v: i.last_error, wide: true },
+            ],
+          },
+        ],
+        tables: [
+          {
+            title: "Recent pulls",
+            head: ["Started", "Days", "Copied", "Result"],
+            rows: deaconCard.runs,
+            empty: "No pulls yet.",
+          },
+        ],
+        extra: canUpload ? (
+          <div key={i.id} className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3">
+            <DeaconBookmark
+              make={makeDeaconBookmarkAction.bind(null, courseId)}
+              hasToken={deaconCard.hasToken}
+            />
+            <div className="flex flex-wrap gap-2">
+              <form
+                action={setIntegrationPausedAction.bind(null, courseId, i.id, i.status !== "paused")}
+              >
+                <button className="btn min-h-[34px] px-3 text-[13px]">
+                  {i.status === "paused" ? "Resume" : "Pause"}
+                </button>
+              </form>
+            </div>
+          </div>
+        ) : undefined,
+      };
     const secretWord = i.kind === "api" ? "API key" : "Password";
     const details =
       i.kind === "shared_folder"
@@ -203,6 +259,28 @@ export default async function DataPage({
       ) : undefined,
     };
   });
+
+  const addDeacon: SectionCard[] =
+    canUpload && !deacon
+      ? [
+          {
+            id: "add-deacon",
+            title: "Connect USGA Deacon",
+            variant: "add",
+            pill: { label: "Green tests", tone: "acc" },
+            facts: [],
+            groups: [],
+            note: "Copies soil, roll and drop tests and clipping yields from Deacon every day, so they show in Intelligence.",
+            extra: (
+              <DeaconBookmark
+                key="deacon"
+                make={makeDeaconBookmarkAction.bind(null, courseId)}
+                hasToken={false}
+              />
+            ),
+          },
+        ]
+      : [];
 
   const addCard: SectionCard[] = canUpload
     ? [
@@ -334,9 +412,66 @@ export default async function DataPage({
       </div>
       <SectionCards
         attention={attention}
-        cards={[...addCard, ...integrationCards, ...cards]}
+        cards={[...addCard, ...addDeacon, ...integrationCards, ...cards]}
         initial={section}
       />
     </div>
   );
+}
+
+// Counts, date range and recent pulls for the Deacon card.
+async function deaconDetails(courseId: string, integrationId: string | null) {
+  const empty = {
+    counts: [] as { k: string; v: string }[],
+    first: null as string | null,
+    latest: null as string | null,
+    runs: [] as string[][],
+    hasToken: false,
+  };
+  if (!integrationId) return empty;
+  const admin = supabaseAdmin();
+  const kinds = [
+    ["soil", "Soil tests"],
+    ["roll", "Roll tests"],
+    ["drop", "Drop tests"],
+    ["clipping_yield", "Clipping yields (per green)"],
+  ] as const;
+  const [counts, first, latest, runs, tok] = await Promise.all([
+    Promise.all(
+      kinds.map(([k]) =>
+        admin
+          .from("green_tests")
+          .select("id", { count: "exact", head: true })
+          .eq("course_id", courseId)
+          .eq("kind", k),
+      ),
+    ),
+    admin.from("green_tests").select("tested_at").eq("course_id", courseId).order("tested_at").limit(1).maybeSingle(),
+    admin.from("green_tests").select("tested_at").eq("course_id", courseId).order("tested_at", { ascending: false }).limit(1).maybeSingle(),
+    admin
+      .from("integration_runs")
+      .select("started_at, from_date, to_date, counts, error, finished_at")
+      .eq("integration_id", integrationId)
+      .order("started_at", { ascending: false })
+      .limit(10),
+    admin.from("course_integrations").select("ingest_token_hash").eq("id", integrationId).maybeSingle(),
+  ]);
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return {
+    counts: kinds.map(([, label], i) => ({ k: label, v: String(counts[i].count ?? 0) })),
+    first: first.data ? date(first.data.tested_at) : null,
+    latest: latest.data ? date(latest.data.tested_at) : null,
+    runs: (runs.data ?? []).map((r) => {
+      const c = (r.counts ?? {}) as Record<string, number>;
+      const copied = ["soil", "roll", "drop", "clipping_yield"].reduce((a, k) => a + (c[k] ?? 0), 0);
+      return [
+        when(r.started_at),
+        r.from_date && r.to_date ? `${r.from_date} to ${r.to_date}` : "",
+        `${copied} tests`,
+        r.error ? `Failed: ${r.error}` : r.finished_at ? "Done" : "Stopped early",
+      ];
+    }),
+    hasToken: Boolean(tok.data?.ingest_token_hash),
+  };
 }
