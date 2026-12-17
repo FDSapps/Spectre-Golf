@@ -262,7 +262,7 @@ export async function removeIntegrationAction(
 // once as a bookmark. Making a new one retires the old bookmark.
 export async function makeDeaconBookmarkAction(
   courseId: string,
-): Promise<{ href: string } | { error: string }> {
+): Promise<{ href: string; token: string } | { error: string }> {
   const me = await canManage(courseId);
   if (!me)
     return { error: "Only the superintendent or Spectre staff can set up Deacon." };
@@ -300,7 +300,7 @@ export async function makeDeaconBookmarkAction(
   const proto = h.get("x-forwarded-proto") ?? "https";
   const base = `${proto}://${host}`;
   revalidatePath(`/courses/${courseId}/data`);
-  return { href: deaconBookmarklet(base, token) };
+  return { href: deaconBookmarklet(base, token), token };
 }
 
 // Sets the time of day (course time) the daily Deacon pull should run.

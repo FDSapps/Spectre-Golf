@@ -65,3 +65,17 @@ export function runState(
   if (today.minutes < at + GRACE_MIN) return "upcoming";
   return "missed";
 }
+
+// Whether a scheduled runner should pull now: today's run time has passed
+// (course time) and no pull has counted for today yet.
+export function isDue(
+  runAt: string,
+  timezone: string | null | undefined,
+  lastRunAt: string | null,
+  now = new Date(),
+): boolean {
+  const tz = timezone && isValidTimeZone(timezone) ? timezone : "UTC";
+  const [h, m] = runAt.split(":").map(Number);
+  if (localParts(now, tz).minutes < h * 60 + m) return false;
+  return runState(runAt, tz, lastRunAt, now) !== "done";
+}

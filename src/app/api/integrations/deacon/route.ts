@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { ingestDeacon, type DeaconPayload, type IngestCounts } from "@/lib/deacon";
 import { hashToken } from "@/lib/deacon-token";
+import { DEFAULT_RUN_AT, isDue, parseRunAt } from "@/lib/deacon-schedule";
 
 // The browser script on deacon.usga.org (public/deacon-pull.js) talks to
 // this endpoint. It presents the course's Deacon token (made on the
@@ -32,7 +33,9 @@ type Integration = {
   id: string;
   course_id: string;
   status: string;
+  last_run_at: string | null;
   config: {
+    run_at?: string;
     deacon?: { versionPath?: string; courseVersionId?: string; startDate?: string };
   };
 };
@@ -42,7 +45,7 @@ async function integrationFor(req: Request): Promise<Integration | null> {
   if (!m) return null;
   const { data } = await supabaseAdmin()
     .from("course_integrations")
-    .select("id, course_id, status, config")
+    .select("id, course_id, status, last_run_at, config")
     .eq("ingest_token_hash", hashToken(m[1]))
     .eq("source", "deacon")
     .maybeSingle();
@@ -59,7 +62,7 @@ export async function GET(req: Request) {
   if (i.status === "paused") return json({ error: "The Deacon pull is paused in Spectre." }, 409);
   const admin = supabaseAdmin();
   const [{ data: course }, { data: last }] = await Promise.all([
-    admin.from("courses").select("name").eq("id", i.course_id).maybeSingle(),
+    admin.from("courses").select("name, timezone").eq("id", i.course_id).maybeSingle(),
     admin
       .from("integration_runs")
       .select("to_date")
@@ -79,12 +82,18 @@ export async function GET(req: Request) {
     const back = d.toISOString().slice(0, 10);
     if (back > since) since = back;
   }
+  const runAt = parseRunAt(i.config.run_at) ?? DEFAULT_RUN_AT;
   return json({
     course: course?.name ?? null,
     versionPath: i.config.deacon?.versionPath ?? null,
     courseVersionId: i.config.deacon?.courseVersionId ?? null,
     since,
     firstPull: !last,
+    // For a scheduled runner: the course's daily run time and whether a
+    // pull is due now.
+    runAt,
+    timezone: course?.timezone ?? null,
+    due: isDue(runAt, course?.timezone, i.last_run_at),
   });
 }
 
@@ -93,13 +102,25 @@ export async function POST(req: Request) {
   if (!i) return json({ error: "This Deacon link isn't valid any more." }, 401);
   if (i.status === "paused") return json({ error: "The Deacon pull is paused in Spectre." }, 409);
 
-  let body: DeaconPayload & { runId?: string };
+  let body: DeaconPayload & { runId?: string; problem?: string };
   try {
     body = await req.json();
   } catch {
     return json({ error: "Expected JSON." }, 400);
   }
   const admin = supabaseAdmin();
+
+  // A scheduled runner that couldn't reach Deacon (sign-in failed, page
+  // changed) reports why, so the Integrations card shows it.
+  if (typeof body.problem === "string" && body.problem.trim()) {
+    const now = new Date().toISOString();
+    await admin
+      .from("course_integrations")
+      .update({ status: "error", last_error: body.problem.trim().slice(0, 300), updated_at: now })
+      .eq("id", i.id);
+    return json({ ok: true });
+  }
+
   const day = (s?: string) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
 
   // Remember which Deacon course this integration reads.

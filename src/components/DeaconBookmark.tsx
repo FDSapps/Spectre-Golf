@@ -8,13 +8,14 @@ export function DeaconBookmark({
   make,
   hasToken,
 }: {
-  make: () => Promise<{ href: string } | { error: string }>;
+  make: () => Promise<{ href: string; token: string } | { error: string }>;
   hasToken: boolean;
 }) {
   const [href, setHref] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  const [copied, setCopied] = useState<"link" | "token" | null>(null);
   const link = useRef<HTMLAnchorElement>(null);
 
   // React won't render a javascript: link, so set it directly.
@@ -28,7 +29,10 @@ export function DeaconBookmark({
     const res = await make();
     setBusy(false);
     if ("error" in res) setError(res.error);
-    else setHref(res.href);
+    else {
+      setHref(res.href);
+      setToken(res.token);
+    }
   }
 
   return (
@@ -70,16 +74,31 @@ export function DeaconBookmark({
           >
             Pull from Deacon
           </a>
-          <button
-            type="button"
-            className="btn min-h-[34px] self-start px-3 text-[13px]"
-            onClick={async () => {
-              await navigator.clipboard.writeText(href);
-              setCopied(true);
-            }}
-          >
-            {copied ? "Copied" : "Copy as text instead"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn min-h-[34px] px-3 text-[13px]"
+              onClick={async () => {
+                await navigator.clipboard.writeText(href);
+                setCopied("link");
+              }}
+            >
+              {copied === "link" ? "Copied" : "Copy as text instead"}
+            </button>
+            {token && (
+              <button
+                type="button"
+                className="btn min-h-[34px] px-3 text-[13px]"
+                title="For the Deacon runner on your Mac (courses.env)"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(token);
+                  setCopied("token");
+                }}
+              >
+                {copied === "token" ? "Copied" : "Copy token for the Mac runner"}
+              </button>
+            )}
+          </div>
           <ol className="list-decimal pl-5 text-sm text-[var(--ink-2)]">
             <li>Open deacon.usga.org and sign in.</li>
             <li>Pick the course and open its Calendar.</li>
