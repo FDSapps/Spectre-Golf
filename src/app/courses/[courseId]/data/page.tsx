@@ -12,12 +12,19 @@ import { FileUpload } from "@/components/FileUpload";
 import { IntegrationForm } from "@/components/IntegrationForm";
 import { DeaconBookmark } from "@/components/DeaconBookmark";
 import {
+  DEFAULT_RUN_AT,
+  parseRunAt,
+  runAtLabel,
+  runState,
+} from "@/lib/deacon-schedule";
+import {
   kindLabel,
   scheduleLabel,
   type IntegrationRow,
 } from "@/lib/integrations";
 import {
   makeDeaconBookmarkAction,
+  saveDeaconRunTimeAction,
   removeFileAction,
   removeIntegrationAction,
   saveIntegrationAction,
@@ -104,6 +111,18 @@ export default async function DataPage({
   const integrations = (intRows ?? []) as IntegrationRow[];
   const deacon = integrations.find((i) => i.source === "deacon");
   const deaconCard = await deaconDetails(courseId, deacon?.id ?? null);
+  const tz = access.course.timezone;
+  const runAt = parseRunAt(deacon?.config.run_at) ?? DEFAULT_RUN_AT;
+  const runSet = !!parseRunAt(deacon?.config.run_at);
+  const today =
+    deacon && deacon.status !== "paused" && deacon.last_run_at
+      ? runState(runAt, tz, deacon.last_run_at)
+      : null;
+  const TODAY = {
+    done: "Done",
+    upcoming: `Due at ${runAtLabel(runAt)}`,
+    missed: "Missed",
+  } as const;
 
   const STATUS: Record<IntegrationRow["status"], SectionCard["pill"]> = {
     waiting: { label: "Waiting for first run", tone: "wait" },
@@ -119,8 +138,11 @@ export default async function DataPage({
       return {
         id: `int-${i.id}`,
         title: i.provider,
-        subtitle: "Green tests, copied by a daily bookmark",
-        pill: STATUS[i.status] ?? STATUS.waiting,
+        subtitle: `Green tests, copied daily at ${runAtLabel(runAt)}`,
+        pill:
+          today === "missed"
+            ? { label: "Missed today's run", tone: "warn" }
+            : (STATUS[i.status] ?? STATUS.waiting),
         facts: [],
         more: "Details ›",
         groups: [
@@ -136,6 +158,12 @@ export default async function DataPage({
             title: "Collecting",
             fields: [
               { k: "How", v: "Bookmark run on deacon.usga.org, signed in", wide: true },
+              {
+                k: "Daily run",
+                v: `${runAtLabel(runAt)} course time${runSet ? "" : " (default)"}${tz ? ` · ${tz.replace(/_/g, " ")}` : ""}`,
+                wide: true,
+              },
+              { k: "Today", v: today ? TODAY[today] : null },
               { k: "Last run", v: i.last_run_at ? date(i.last_run_at) : "Not yet" },
               { k: "Problem", v: i.last_error, wide: true },
             ],
@@ -158,6 +186,31 @@ export default async function DataPage({
               make={makeDeaconBookmarkAction.bind(null, courseId)}
               hasToken={deaconCard.hasToken}
             />
+            <form
+              action={saveDeaconRunTimeAction.bind(null, courseId, i.id)}
+              className="flex flex-col gap-2"
+            >
+              <label className="lbl" htmlFor={`run-at-${i.id}`}>
+                Daily run time (course time)
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id={`run-at-${i.id}`}
+                  name="run_at"
+                  type="time"
+                  step={900}
+                  required
+                  defaultValue={runAt}
+                  className="field w-[140px]"
+                />
+                <button className="btn min-h-[34px] px-3 text-[13px]">Save time</button>
+              </div>
+              <p className="text-xs text-[var(--ink-3)]">
+                The pull runs in a browser signed in to Deacon at this time each
+                day. The card shows &ldquo;Missed today&rsquo;s run&rdquo; if no pull
+                arrives within an hour of it.
+              </p>
+            </form>
             <div className="flex flex-wrap gap-2">
               <form
                 action={setIntegrationPausedAction.bind(null, courseId, i.id, i.status !== "paused")}
@@ -393,16 +446,28 @@ export default async function DataPage({
   });
 
   const empty = SOURCES.filter((s) => !files.some((f) => f.source === s.key));
-  const attention: Attention[] = empty.length
+  const attention: Attention[] = [
+    ...(deacon && today === "missed"
+      ? [
+          {
+            title: "Deacon pull missed today",
+            detail: `No pull since ${deacon.last_run_at ? date(deacon.last_run_at) : "setup"}. Open Deacon signed in and run the bookmark.`,
+            tone: "warn" as const,
+            go: { label: "See", section: `int-${deacon.id}` },
+          },
+        ]
+      : []),
+    ...(empty.length
     ? [
         {
           title: `${empty.length} of ${SOURCES.length} sources have nothing yet`,
           detail: empty.map((s) => s.label).join(", "),
-          tone: "info",
+          tone: "info" as const,
           go: { label: canUpload ? "Add files" : "See", section: empty[0].key },
         },
       ]
-    : [];
+    : []),
+  ];
 
   return (
     <div className="px-4 py-6 md:px-6">

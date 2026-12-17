@@ -6,6 +6,7 @@ import { findSource } from "@/lib/data-sources";
 import { headers } from "next/headers";
 import { hashToken, newToken } from "@/lib/deacon-token";
 import { deaconBookmarklet } from "@/lib/deacon-bookmark";
+import { parseRunAt } from "@/lib/deacon-schedule";
 
 const BUCKET = "course-files";
 const MAX = 50 * 1024 * 1024;
@@ -300,4 +301,33 @@ export async function makeDeaconBookmarkAction(
   const base = `${proto}://${host}`;
   revalidatePath(`/courses/${courseId}/data`);
   return { href: deaconBookmarklet(base, token) };
+}
+
+// Sets the time of day (course time) the daily Deacon pull should run.
+export async function saveDeaconRunTimeAction(
+  courseId: string,
+  integrationId: string,
+  form: FormData,
+) {
+  if (!(await canManage(courseId))) return;
+  const runAt = parseRunAt(form.get("run_at"));
+  if (!runAt) return;
+  const admin = supabaseAdmin();
+  const { data } = await admin
+    .from("course_integrations")
+    .select("config")
+    .eq("id", integrationId)
+    .eq("course_id", courseId)
+    .eq("source", "deacon")
+    .maybeSingle();
+  if (!data) return;
+  await admin
+    .from("course_integrations")
+    .update({
+      config: { ...(data.config ?? {}), run_at: runAt },
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", integrationId)
+    .eq("course_id", courseId);
+  revalidatePath(`/courses/${courseId}/data`);
 }
