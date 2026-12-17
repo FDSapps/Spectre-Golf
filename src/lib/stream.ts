@@ -596,3 +596,30 @@ export async function postToAllCrew(courseId: string, text: string) {
     .chat.channel(CHANNEL_TYPE, allCrewChannelId(courseId))
     .sendMessage({ message: { text, user_id: SYSTEM_USER_ID } });
 }
+
+// Deleting a course: every chat at it (All crew, teams, private messages)
+// goes for good, messages and attachments included. Every course channel
+// carries course_id. Stream finishes the delete in the background.
+export async function deleteCourseChannels(courseId: string): Promise<number> {
+  const cids: string[] = [];
+  for (let offset = 0; ; offset += 30) {
+    const res = await stream().chat.queryChannels({
+      filter_conditions: { type: CHANNEL_TYPE, course_id: courseId },
+      limit: 30,
+      offset,
+      state: false,
+    });
+    for (const c of res.channels) {
+      if (c.channel && channelCustom(c.channel).course_id === courseId)
+        cids.push(c.channel.cid);
+    }
+    if (res.channels.length < 30) break;
+  }
+  for (let i = 0; i < cids.length; i += 100) {
+    await stream().chat.deleteChannels({
+      cids: cids.slice(i, i + 100),
+      hard_delete: true,
+    });
+  }
+  return cids.length;
+}

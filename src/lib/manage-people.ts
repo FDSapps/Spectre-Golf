@@ -637,32 +637,46 @@ export async function removePersonFromCourse(
     return { deletedAccount: false };
   }
 
-  if (reach.clerkUserId) {
+  const failed = await deletePersonAccount(personId, reach.clerkUserId);
+  if (failed?.kind === "clerk")
+    return {
+      deletedAccount: false,
+      warning: `They're off this course, but their sign-in account couldn't be deleted (${failed.why}), so it was locked instead.`,
+    };
+  if (failed?.kind === "record")
+    return {
+      deletedAccount: false,
+      warning: "They're off this course, but their Spectre record couldn't be deleted.",
+    };
+  return { deletedAccount: true };
+}
+
+// Deletes someone's Clerk sign-in and Spectre person record. If Clerk refuses,
+// the sign-in is locked and the record kept so it can be found again.
+// Returns what failed, or null.
+export async function deletePersonAccount(
+  personId: string,
+  clerkUserId: string | null,
+): Promise<{ kind: "clerk" | "record"; why?: string } | null> {
+  if (clerkUserId) {
     try {
-      await (await clerkClient()).users.deleteUser(reach.clerkUserId);
+      await (await clerkClient()).users.deleteUser(clerkUserId);
     } catch (e) {
       const status = (e as { status?: number })?.status;
       if (status !== 404) {
         const why = clerkMessage(e);
         console.error("Clerk deleteUser failed", why, e);
         try {
-          await (await clerkClient()).users.lockUser(reach.clerkUserId);
+          await (await clerkClient()).users.lockUser(clerkUserId);
         } catch {}
-        // Keep the person record so the sign-in account can be found again.
-        return {
-          deletedAccount: false,
-          warning: `They're off this course, but their sign-in account couldn't be deleted (${why}), so it was locked instead.`,
-        };
+        return { kind: "clerk", why };
       }
     }
   }
-  const { error: delErr } = await admin.from("people").delete().eq("id", personId);
-  if (delErr) {
-    console.error("person delete failed", delErr);
-    return {
-      deletedAccount: false,
-      warning: "They're off this course, but their Spectre record couldn't be deleted.",
-    };
+  const { error } = await supabaseAdmin().from("people").delete().eq("id", personId);
+  if (error) {
+    console.error("person delete failed", error);
+    return { kind: "record" };
   }
-  return { deletedAccount: true };
+  return null;
 }
