@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { supabaseForUser } from "@/lib/supabase";
 import { addPersonToCourse, ManageError } from "@/lib/manage-people";
 import { isValidTimeZone } from "@/lib/timezones";
+import { deleteCourse } from "@/lib/delete-course";
 
 export type FormState = { error?: string; ok?: string };
 
@@ -175,4 +176,21 @@ export async function updateCourseAction(
   revalidatePath(`/courses/${courseId}`, "layout");
   revalidatePath("/clients");
   return { ok: "Saved." };
+}
+
+// Deletes a course and everything at it. Spectre staff only, and only after
+// the course's name is typed back.
+export async function deleteCourseAction(
+  courseId: string,
+  typedName: string,
+): Promise<{ error?: string; warnings?: string[] }> {
+  try {
+    const { warnings } = await deleteCourse(courseId, typedName);
+    revalidatePath("/", "layout");
+    return { warnings };
+  } catch (e) {
+    if (e instanceof ManageError) return { error: e.message };
+    console.error("course delete failed", e);
+    return { error: "Something went wrong. Try again." };
+  }
 }

@@ -4,6 +4,8 @@ import { getCourseAccess } from "@/lib/shell";
 import { supabaseForUser } from "@/lib/supabase";
 import { CourseForm } from "@/components/CourseForm";
 import { updateCourseAction } from "@/app/clients/actions";
+import { DeleteCourse } from "@/components/DeleteCourse";
+import { courseDeletionReach } from "@/lib/delete-course";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +35,7 @@ export default async function CourseSettingsPage({
       : Promise.resolve({ data: null }),
   ]);
   if (!course) notFound();
+  const reach = staffView(me) ? await courseDeletionReach(courseId) : null;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 md:px-6">
@@ -56,6 +59,19 @@ export default async function CourseSettingsPage({
           pendingLabel="Saving…"
         />
       </section>
+      {reach && (
+        <section className="card mt-5 p-5">
+          <h2 className="text-[15px] font-bold">Delete course</h2>
+          <p className="mb-3 text-sm text-[var(--ink-3)]">Spectre staff only.</p>
+          <DeleteCourse
+            courseId={courseId}
+            name={reach.name}
+            people={reach.people}
+            accountsDeleted={reach.accountsDeleted}
+            files={reach.files}
+          />
+        </section>
+      )}
     </div>
   );
 }

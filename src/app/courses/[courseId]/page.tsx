@@ -18,6 +18,8 @@ import { TurfForm } from "@/components/TurfForm";
 import { saveTurfAction } from "./turf-actions";
 import { groupExceptions, type Grass, type TurfRow } from "@/lib/turf";
 import { updateCourseAction } from "@/app/clients/actions";
+import { DeleteCourse } from "@/components/DeleteCourse";
+import { courseDeletionReach } from "@/lib/delete-course";
 
 export const dynamic = "force-dynamic";
 
@@ -209,25 +211,41 @@ export default async function CoursePage({
         edit === "1" ? undefined : { label: "Edit", href: `${here}&edit=1` };
       if (edit === "1") {
         details.groups = [];
+        const reach = staffView(me)
+          ? await courseDeletionReach(courseId)
+          : null;
         details.extra = (
-          <CourseDetailsEdit
-            key="edit"
-            action={updateCourseAction.bind(null, courseId)}
-            clients={staffView(me) ? (clients ?? []) : undefined}
-            doneHref={here}
-            initial={{
-              name: course.name,
-              clientId: course.organization_id,
-              country: course.country,
-              holes: course.holes,
-              timezone: course.timezone,
-              openMonths: course.open_months,
-              latitude: course.latitude,
-              longitude: course.longitude,
-              address: course.address,
-              access: course.access === "private" ? "private" : "public",
-            }}
-          />
+          <>
+            <CourseDetailsEdit
+              key="edit"
+              action={updateCourseAction.bind(null, courseId)}
+              clients={staffView(me) ? (clients ?? []) : undefined}
+              doneHref={here}
+              initial={{
+                name: course.name,
+                clientId: course.organization_id,
+                country: course.country,
+                holes: course.holes,
+                timezone: course.timezone,
+                openMonths: course.open_months,
+                latitude: course.latitude,
+                longitude: course.longitude,
+                address: course.address,
+                access: course.access === "private" ? "private" : "public",
+              }}
+            />
+            {reach && (
+              <div className="mt-4 border-t border-[var(--hair)] pt-4">
+                <DeleteCourse
+                  courseId={courseId}
+                  name={reach.name}
+                  people={reach.people}
+                  accountsDeleted={reach.accountsDeleted}
+                  files={reach.files}
+                />
+              </div>
+            )}
+          </>
         );
       }
     }
