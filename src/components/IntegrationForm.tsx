@@ -11,8 +11,8 @@ import {
   type IntegrationRow,
 } from "@/lib/integrations";
 
+// Turflogic has its own "Connect Turflogic" card (one Spectre-wide key).
 const SOURCE_OPTIONS = [
-  { key: "turflogic", label: "Turflogic" },
   { key: "weather", label: "Weather" },
   { key: "lab", label: "Water & soil labs" },
   { key: "drive", label: "Documents" },
@@ -79,7 +79,7 @@ export function IntegrationForm({
             defaultValue={row?.provider}
             className="field w-full"
             placeholder={
-              kind === "shared_folder" ? "Google Drive" : "Turflogic"
+              kind === "shared_folder" ? "Google Drive" : "Davis WeatherLink"
             }
           />
           <datalist id={`providers-${kind}`}>
@@ -93,7 +93,7 @@ export function IntegrationForm({
           <select
             name="source"
             defaultValue={
-              row?.source ?? (kind === "shared_folder" ? "drive" : "turflogic")
+              row?.source ?? (kind === "shared_folder" ? "drive" : "weather")
             }
             className="field w-full"
           >

@@ -32,7 +32,6 @@ export const SCHEDULES: { key: Schedule; label: string }[] = [
 // Suggestions only: any provider name can be typed.
 export const PROVIDERS: Record<IntegrationKind, string[]> = {
   api: [
-    "Turflogic",
     "Davis WeatherLink",
     "Tempest",
     "DTN",
