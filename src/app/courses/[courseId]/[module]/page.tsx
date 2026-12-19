@@ -17,6 +17,7 @@ import {
 import { supabaseAdmin } from "@/lib/supabase";
 import { unitsFor, weatherData, type WeatherData } from "@/lib/weather";
 import { greenTestCards } from "@/lib/green-tests";
+import { turflogicCards } from "@/lib/turflogic-cards";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +69,8 @@ export default async function ModulePage({
   // or week), plus a full history card above Rain and ET balance.
   if (mod.key === "weather") cards = await weatherCards(courseId);
 
-  // Intelligence: green tests (USGA Deacon) come first once any exist.
+  // Intelligence: Turfscores (Turflogic), then green tests (USGA Deacon),
+  // come first once any exist.
   let tested = false;
   if (mod.key === "intelligence") {
     const { data: c } = await supabaseAdmin()
@@ -76,9 +78,12 @@ export default async function ModulePage({
       .select("timezone")
       .eq("id", courseId)
       .maybeSingle();
-    const green = await greenTestCards(courseId, c?.timezone || "UTC");
-    tested = green.length > 0;
-    cards = [...green, ...cards];
+    const [turf, green] = await Promise.all([
+      turflogicCards(courseId),
+      greenTestCards(courseId, c?.timezone || "UTC"),
+    ]);
+    tested = turf.length + green.length > 0;
+    cards = [...turf, ...green, ...cards];
   }
 
   const attention: Attention[] = tested ? [] : [

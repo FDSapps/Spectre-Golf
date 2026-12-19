@@ -6,6 +6,8 @@ import { findSource } from "@/lib/data-sources";
 import { headers } from "next/headers";
 import { hashToken, newToken } from "@/lib/deacon-token";
 import { deaconBookmarklet } from "@/lib/deacon-bookmark";
+import { getMe } from "@/lib/people";
+import { listTurflogicCourses, runTurflogicSync } from "@/lib/turflogic";
 
 const BUCKET = "course-files";
 const MAX = 50 * 1024 * 1024;
@@ -104,7 +106,7 @@ export async function removeFileAction(
 export type IntegrationFormState = { error?: string; ok?: string };
 
 const KIND_KEYS = ["api", "account", "shared_folder"];
-const SOURCE_KEYS = ["turflogic", "weather", "lab", "drive", "pdf", "other"];
+const SOURCE_KEYS = ["weather", "lab", "drive", "pdf", "other"];
 const SCHEDULE_KEYS = ["hourly", "daily", "weekly", "manual"];
 
 const text = (form: FormData, name: string, max = 300) =>
@@ -246,11 +248,12 @@ export async function removeIntegrationAction(
   const admin = supabaseAdmin();
   const { data } = await admin
     .from("course_integrations")
-    .select("id")
+    .select("id, source")
     .eq("id", integrationId)
     .eq("course_id", courseId)
     .maybeSingle();
   if (!data) return;
+  if (data.source === "turflogic") await clearTurflogicData(courseId);
   await admin.rpc("integration_delete", { p_integration: integrationId });
   revalidatePath(`/courses/${courseId}/data`);
 }
@@ -300,4 +303,103 @@ export async function makeDeaconBookmarkAction(
   const base = `${proto}://${host}`;
   revalidatePath(`/courses/${courseId}/data`);
   return { href: deaconBookmarklet(base, token) };
+}
+
+// ---- Turflogic ----
+
+// Links this course to its Turflogic course and copies its data right away.
+// Spectre staff only: the list of Turflogic courses is every Turflogic
+// customer, which a course's own people shouldn't see.
+export async function linkTurflogicAction(
+  courseId: string,
+  _prev: IntegrationFormState,
+  form: FormData,
+): Promise<IntegrationFormState> {
+  const me = await getMe();
+  if (!me?.isStaff) return { error: "Only Spectre staff can link Turflogic." };
+  const tl = Number(form.get("turflogic_course_id"));
+  if (!Number.isInteger(tl) || tl <= 0) return { error: "Pick the Turflogic course." };
+  let match: { id: number; name: string } | undefined;
+  try {
+    match = (await listTurflogicCourses()).find((c) => c.id === tl);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  if (!match) return { error: "Spectre's Turflogic key can't reach that course." };
+
+  const admin = supabaseAdmin();
+  const config = { turflogic_course_id: match.id, turflogic_course_name: match.name };
+  const { data: existing } = await admin
+    .from("course_integrations")
+    .select("id, config")
+    .eq("course_id", courseId)
+    .eq("source", "turflogic")
+    .maybeSingle();
+  let id = existing?.id as string | undefined;
+  if (existing) {
+    const before = (existing.config as { turflogic_course_id?: number })?.turflogic_course_id;
+    if (before !== match.id) await clearTurflogicData(courseId);
+    const { error } = await admin
+      .from("course_integrations")
+      .update({ config, status: "waiting", last_error: null, updated_at: new Date().toISOString() })
+      .eq("id", existing.id);
+    if (error) return { error: error.message };
+  } else {
+    const { data, error } = await admin
+      .from("course_integrations")
+      .insert({
+        course_id: courseId,
+        kind: "api",
+        provider: "Turflogic",
+        source: "turflogic",
+        schedule: "daily",
+        config,
+        note: "Turfscores, flights, soil moisture surveys, prescriptions, mapped outlines and irrigation heads, copied from Turflogic every day.",
+        created_by: me.personId,
+      })
+      .select("id")
+      .single();
+    if (error) return { error: error.message };
+    id = data.id as string;
+  }
+  const res = await runTurflogicSync(id!);
+  revalidatePath(`/courses/${courseId}/data`);
+  if (res.error) return { error: `Linked, but the first copy failed: ${res.error}` };
+  const c = res.counts!;
+  return {
+    ok: `Linked to ${match.name}. Copied ${c.turfscores} Turfscore flights, ${c.outlines} outlines and ${c.irrigation_heads} irrigation heads.`,
+  };
+}
+
+export async function syncTurflogicAction(
+  courseId: string,
+  integrationId: string,
+): Promise<{ error?: string; ok?: string }> {
+  if (!(await canManage(courseId)))
+    return { error: "Only the superintendent or Spectre staff can do that." };
+  const { data } = await supabaseAdmin()
+    .from("course_integrations")
+    .select("id")
+    .eq("id", integrationId)
+    .eq("course_id", courseId)
+    .eq("source", "turflogic")
+    .maybeSingle();
+  if (!data) return { error: "That Turflogic link wasn't found." };
+  const res = await runTurflogicSync(integrationId);
+  revalidatePath(`/courses/${courseId}/data`);
+  return res.error ? { error: res.error } : { ok: "Up to date." };
+}
+
+// Removes what a Turflogic link copied in (when the link is removed or
+// pointed at another Turflogic course).
+async function clearTurflogicData(courseId: string) {
+  const admin = supabaseAdmin();
+  await Promise.all([
+    admin.from("turflogic_flights").delete().eq("course_id", courseId),
+    admin.from("turflogic_moisture_surveys").delete().eq("course_id", courseId),
+    admin.from("turflogic_prescriptions").delete().eq("course_id", courseId),
+    admin.from("irrigation_heads").delete().eq("course_id", courseId).eq("source", "turflogic"),
+    admin.from("course_features").delete().eq("course_id", courseId).eq("source", "turflogic"),
+  ]);
+  revalidatePath(`/courses/${courseId}/layout`);
 }

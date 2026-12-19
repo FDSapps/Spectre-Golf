@@ -98,6 +98,7 @@ const SOURCE_LABEL = {
   osm: "OpenStreetMap",
   drawn: "Drawn in Spectre",
   import: "Imported file",
+  turflogic: "Turflogic",
 } as const;
 
 const fmtAcres = (m2: number) => {
