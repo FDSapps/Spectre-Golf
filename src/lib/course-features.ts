@@ -39,7 +39,7 @@ export type CourseFeature = {
   name: string | null;
   geom: Shape;
   area_m2: number | null;
-  source: "osm" | "drawn" | "import";
+  source: "osm" | "drawn" | "import" | "turflogic";
 };
 export type NewFeature = Omit<CourseFeature, "id" | "area_m2" | "source"> & {
   source_ref?: string | null;

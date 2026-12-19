@@ -1,5 +1,11 @@
 import { notFound, redirect } from "next/navigation";
-import { getMe } from "@/lib/people";
+import { getMe, staffView } from "@/lib/people";
+import {
+  listTurflogicCourses,
+  rankMatches,
+  turflogicConfigured,
+} from "@/lib/turflogic";
+import { TurflogicLink, TurflogicSync, type TurflogicChoice } from "@/components/TurflogicLink";
 import { getCourseAccess } from "@/lib/shell";
 import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
 import { SOURCES } from "@/lib/data-sources";
@@ -23,9 +29,11 @@ import {
   type IntegrationRow,
 } from "@/lib/integrations";
 import {
+  linkTurflogicAction,
   makeDeaconBookmarkAction,
   saveDeaconRunTimeAction,
   removeFileAction,
+  syncTurflogicAction,
   removeIntegrationAction,
   saveIntegrationAction,
   setIntegrationPausedAction,
@@ -123,6 +131,12 @@ export default async function DataPage({
     upcoming: `Due at ${runAtLabel(runAt)}`,
     missed: "Missed",
   } as const;
+  const turflogic = integrations.find((i) => i.source === "turflogic");
+  const tlCard = await turflogicDetails(courseId, turflogic?.id ?? null);
+  // Linking is for Spectre staff: the list is every Turflogic customer.
+  const staff = staffView(me);
+  const relinking = staff && edit === "1" && section === `int-${turflogic?.id}`;
+  const tl = staff && (!turflogic || relinking) ? await turflogicChoices(courseId) : null;
 
   const STATUS: Record<IntegrationRow["status"], SectionCard["pill"]> = {
     waiting: { label: "Waiting for first run", tone: "wait" },
@@ -134,6 +148,85 @@ export default async function DataPage({
     SOURCES.find((s) => s.key === k)?.label ?? "Other";
 
   const integrationCards: SectionCard[] = integrations.map((i) => {
+    if (i.source === "turflogic") {
+      const cfg = i.config as { turflogic_course_id?: number; turflogic_course_name?: string };
+      return {
+        id: `int-${i.id}`,
+        open:
+          staff && !relinking
+            ? { label: "Change course", href: `/courses/${courseId}/data?section=int-${i.id}&edit=1` }
+            : undefined,
+        title: "Turflogic",
+        subtitle: "Turfscores, flights, moisture, prescriptions and maps",
+        pill: STATUS[i.status] ?? STATUS.waiting,
+        facts: [],
+        more: "Details ›",
+        groups: [
+          {
+            title: "Linked to",
+            fields: [
+              { k: "Turflogic course", v: cfg.turflogic_course_name ?? null, wide: true },
+              { k: "Turflogic id", v: cfg.turflogic_course_id != null ? String(cfg.turflogic_course_id) : null },
+            ],
+          },
+          {
+            title: "Copied so far",
+            fields: [
+              ...tlCard.counts,
+              { k: "Latest flight", v: tlCard.latest },
+            ],
+          },
+          {
+            title: "Collecting",
+            fields: [
+              { k: "How", v: "Turflogic's API, with Spectre's own key", wide: true },
+              { k: "How often", v: scheduleLabel(i.schedule) },
+              { k: "Last run", v: i.last_run_at ? date(i.last_run_at) : "Not yet" },
+              { k: "Problem", v: i.last_error, wide: true },
+            ],
+          },
+        ],
+        actions: [
+          { label: "See Turfscores", href: `/courses/${courseId}/intelligence?section=turfscore`, primary: true },
+        ],
+        tables: [
+          {
+            title: "Recent syncs",
+            head: ["Started", "Copied", "Result"],
+            rows: tlCard.runs,
+            empty: "No syncs yet.",
+          },
+        ],
+        extra: canUpload ? (
+          <div key={i.id} className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3">
+            {relinking && tl && (
+              tl.error ? (
+                <p className="text-sm text-[var(--bad)]">{tl.error}</p>
+              ) : (
+                <TurflogicLink
+                  action={linkTurflogicAction.bind(null, courseId)}
+                  choices={tl.choices}
+                  current={cfg.turflogic_course_id ?? null}
+                />
+              )
+            )}
+            <TurflogicSync sync={syncTurflogicAction.bind(null, courseId, i.id)} />
+            <div className="flex flex-wrap gap-2">
+              <form action={setIntegrationPausedAction.bind(null, courseId, i.id, i.status !== "paused")}>
+                <button className="btn min-h-[34px] px-3 text-[13px]">
+                  {i.status === "paused" ? "Resume" : "Pause"}
+                </button>
+              </form>
+              <form action={removeIntegrationAction.bind(null, courseId, i.id)}>
+                <button className="btn min-h-[34px] px-3 text-[13px] text-[var(--bad)]">
+                  Remove (and its copied data)
+                </button>
+              </form>
+            </div>
+          </div>
+        ) : undefined,
+      };
+    }
     if (i.source === "deacon")
       return {
         id: `int-${i.id}`,
@@ -338,6 +431,30 @@ export default async function DataPage({
         ]
       : [];
 
+  const addTurflogic: SectionCard[] =
+    !turflogic && staff
+      ? [
+          {
+            id: "add-turflogic",
+            title: "Connect Turflogic",
+            variant: "add",
+            pill: { label: "Turfscores", tone: "acc" },
+            facts: [],
+            groups: [],
+            note: "Links this course to its Turflogic course. Spectre then copies Turfscores, flights, soil moisture surveys, prescriptions, mapped outlines and irrigation heads every day.",
+            extra: tl?.error ? (
+              <p key="tl" className="text-sm text-[var(--bad)]">{tl.error}</p>
+            ) : (
+              <TurflogicLink
+                key="tl"
+                action={linkTurflogicAction.bind(null, courseId)}
+                choices={tl?.choices ?? []}
+              />
+            ),
+          },
+        ]
+      : [];
+
   const addCard: SectionCard[] = canUpload
     ? [
         {
@@ -480,7 +597,7 @@ export default async function DataPage({
       </div>
       <SectionCards
         attention={attention}
-        cards={[...addCard, ...addDeacon, ...integrationCards, ...cards]}
+        cards={[...addCard, ...addTurflogic, ...addDeacon, ...integrationCards, ...cards]}
         initial={section}
       />
     </div>
@@ -541,5 +658,88 @@ async function deaconDetails(courseId: string, integrationId: string | null) {
       ];
     }),
     hasToken: Boolean(tok.data?.ingest_token_hash),
+  };
+}
+
+// The Turflogic courses Spectre's key reaches, best guesses first.
+async function turflogicChoices(
+  courseId: string,
+): Promise<{ choices: TurflogicChoice[]; error?: string }> {
+  if (!turflogicConfigured())
+    return { choices: [], error: "Spectre's Turflogic key (TURFLOGIC_API_KEY) isn't set up on the server yet." };
+  try {
+    const [courses, { data: me }] = await Promise.all([
+      listTurflogicCourses(),
+      supabaseAdmin().from("courses").select("name, latitude, longitude").eq("id", courseId).maybeSingle(),
+    ]);
+    const ranked = rankMatches(courses, {
+      name: me?.name ?? "",
+      latitude: me?.latitude ?? null,
+      longitude: me?.longitude ?? null,
+    });
+    const top = ranked[0]?.score >= 10 ? ranked[0].score : Infinity;
+    const label = (c: (typeof courses)[number]) =>
+      [
+        c.name,
+        [c.city, c.state].filter(Boolean).join(", "),
+        c.latest_flight_date ? `last flown ${c.latest_flight_date}` : "no flights",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    return {
+      choices: ranked.map((r) => ({
+        id: r.course.id,
+        label: label(r.course),
+        suggested: r.score >= top,
+      })),
+    };
+  } catch (e) {
+    return { choices: [], error: `Couldn't load Turflogic's courses: ${(e as Error).message}` };
+  }
+}
+
+// Counts, latest flight and recent syncs for the Turflogic card.
+async function turflogicDetails(courseId: string, integrationId: string | null) {
+  const empty = { counts: [] as { k: string; v: string }[], latest: null as string | null, runs: [] as string[][] };
+  if (!integrationId) return empty;
+  const admin = supabaseAdmin();
+  const count = (table: string, extra?: [string, string]) => {
+    let q = admin.from(table).select("id", { count: "exact", head: true }).eq("course_id", courseId);
+    if (extra) q = q.eq(extra[0], extra[1]);
+    return q;
+  };
+  const [scored, surveys, rx, outlines, heads, latest, runs] = await Promise.all([
+    admin.from("turflogic_flights").select("id", { count: "exact", head: true }).eq("course_id", courseId).not("scores", "is", null),
+    count("turflogic_moisture_surveys"),
+    count("turflogic_prescriptions"),
+    count("course_features", ["source", "turflogic"]),
+    count("irrigation_heads", ["source", "turflogic"]),
+    admin.from("turflogic_flights").select("flight_date").eq("course_id", courseId).order("flight_date", { ascending: false }).limit(1).maybeSingle(),
+    admin
+      .from("integration_runs")
+      .select("started_at, counts, error, finished_at")
+      .eq("integration_id", integrationId)
+      .order("started_at", { ascending: false })
+      .limit(10),
+  ]);
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return {
+    counts: [
+      { k: "Flights with Turfscores", v: String(scored.count ?? 0) },
+      { k: "Soil moisture surveys", v: String(surveys.count ?? 0) },
+      { k: "Prescriptions", v: String(rx.count ?? 0) },
+      { k: "Mapped outlines", v: String(outlines.count ?? 0) },
+      { k: "Irrigation heads", v: String(heads.count ?? 0) },
+    ],
+    latest: latest.data ? date(`${latest.data.flight_date}T12:00:00Z`) : null,
+    runs: (runs.data ?? []).map((r) => {
+      const c = (r.counts ?? {}) as Record<string, number>;
+      return [
+        when(r.started_at),
+        r.error ? "" : `${c.turfscores ?? 0} scored flights, ${c.outlines ?? 0} outlines`,
+        r.error ? `Failed: ${r.error}` : r.finished_at ? "Done" : "Stopped early",
+      ];
+    }),
   };
 }
