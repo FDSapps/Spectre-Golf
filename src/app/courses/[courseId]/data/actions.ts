@@ -6,6 +6,7 @@ import { findSource } from "@/lib/data-sources";
 import { headers } from "next/headers";
 import { hashToken, newToken } from "@/lib/deacon-token";
 import { deaconBookmarklet } from "@/lib/deacon-bookmark";
+import { parseRunAt } from "@/lib/deacon-schedule";
 import { getMe } from "@/lib/people";
 import { listTurflogicCourses, runTurflogicSync } from "@/lib/turflogic";
 
@@ -264,7 +265,7 @@ export async function removeIntegrationAction(
 // once as a bookmark. Making a new one retires the old bookmark.
 export async function makeDeaconBookmarkAction(
   courseId: string,
-): Promise<{ href: string } | { error: string }> {
+): Promise<{ href: string; token: string } | { error: string }> {
   const me = await canManage(courseId);
   if (!me)
     return { error: "Only the superintendent or Spectre staff can set up Deacon." };
@@ -302,7 +303,36 @@ export async function makeDeaconBookmarkAction(
   const proto = h.get("x-forwarded-proto") ?? "https";
   const base = `${proto}://${host}`;
   revalidatePath(`/courses/${courseId}/data`);
-  return { href: deaconBookmarklet(base, token) };
+  return { href: deaconBookmarklet(base, token), token };
+}
+
+// Sets the time of day (course time) the daily Deacon pull should run.
+export async function saveDeaconRunTimeAction(
+  courseId: string,
+  integrationId: string,
+  form: FormData,
+) {
+  if (!(await canManage(courseId))) return;
+  const runAt = parseRunAt(form.get("run_at"));
+  if (!runAt) return;
+  const admin = supabaseAdmin();
+  const { data } = await admin
+    .from("course_integrations")
+    .select("config")
+    .eq("id", integrationId)
+    .eq("course_id", courseId)
+    .eq("source", "deacon")
+    .maybeSingle();
+  if (!data) return;
+  await admin
+    .from("course_integrations")
+    .update({
+      config: { ...(data.config ?? {}), run_at: runAt },
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", integrationId)
+    .eq("course_id", courseId);
+  revalidatePath(`/courses/${courseId}/data`);
 }
 
 // ---- Turflogic ----
