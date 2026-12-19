@@ -94,6 +94,33 @@ export type MapLayer = {
   source: string;
 };
 
+// POGO moisture meter zones with their latest reading (see pogo_readings).
+export type PogoZone = {
+  name: string;
+  type: string | null;
+  boundary: Feature["geometry"] | null;
+  readAt: string | null;
+  samples: number | null;
+  values: Record<string, number | null>;
+  ratings: Record<string, string>;
+  colors: Record<string, string>;
+  images: string[]; // attribute codes with a heatmap (M, E, S, T)
+  extent: { min_lng: number; max_lng: number; min_lat: number; max_lat: number } | null;
+};
+const POGO_MEASURES = [
+  { attr: "M", key: "moisture", label: "Moisture", unit: "%", digits: 1 },
+  { attr: "E", key: "ec", label: "EC", unit: " dS/m", digits: 2 },
+  { attr: "S", key: "salinity_index", label: "Salinity", unit: "", digits: 1 },
+  { attr: "T", key: "surface_heat_f", label: "Surface temp", unit: "°F", digits: 0 },
+] as const;
+const POGO_RATINGS = [
+  ["Critically Low", "#AF4440"],
+  ["Low", "#C2AE96"],
+  ["Optimal", "#2D882D"],
+  ["High", "#4EC3DA"],
+  ["Critically High", "#1C5195"],
+] as const;
+
 const SOURCE_LABEL = {
   osm: "OpenStreetMap",
   drawn: "Drawn in Spectre",
@@ -118,6 +145,7 @@ export function LayoutMap({
   features,
   canEdit,
   settingsHref,
+  pogo = [],
 }: {
   courseId: string;
   center: { lat: number; lng: number } | null;
@@ -125,6 +153,7 @@ export function LayoutMap({
   features: CourseFeature[];
   canEdit: boolean;
   settingsHref: string | null;
+  pogo?: PogoZone[];
 }) {
   const router = useRouter();
   const [shown, setShown] = useState<Record<string, boolean>>(() => ({
@@ -146,6 +175,8 @@ export function LayoutMap({
   const mapRef = useRef<Leaflet.Map | null>(null);
   const tilesRef = useRef<Leaflet.TileLayer | null>(null);
   const shapesRef = useRef<Leaflet.GeoJSON | null>(null);
+  const pogoRef = useRef<Leaflet.LayerGroup | null>(null);
+  const [pogoAttr, setPogoAttr] = useState<(typeof POGO_MEASURES)[number]["attr"]>("M");
   const layerById = useRef(new Map<string, Leaflet.Path>());
   const fitted = useRef(false);
 
@@ -273,6 +304,55 @@ export function LayoutMap({
       if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] });
     }
   }, [features, shown.course, selectedId, base, ready, pending, drawing]);
+
+  // POGO heatmaps (served through Spectre, so POGO's key stays on the
+  // server) with each zone's outline in POGO's rating color.
+  useEffect(() => {
+    const map = mapRef.current;
+    const L = LRef.current;
+    if (!map || !L) return;
+    pogoRef.current?.remove();
+    pogoRef.current = null;
+    if (!shown.pogo || !pogo.length) return;
+    const m = POGO_MEASURES.find((x) => x.attr === pogoAttr)!;
+    const group = L.layerGroup();
+    for (const z of pogo) {
+      const hasImg = z.extent && z.images.includes(m.attr);
+      if (hasImg && z.extent) {
+        const q = new URLSearchParams({ zone: z.name, attr: m.attr, t: z.readAt ?? "" });
+        L.imageOverlay(
+          `/api/courses/${courseId}/pogo/image?${q}`,
+          [
+            [z.extent.min_lat, z.extent.min_lng],
+            [z.extent.max_lat, z.extent.max_lng],
+          ],
+          { opacity: 0.9, interactive: false },
+        ).addTo(group);
+      }
+      if (z.boundary) {
+        const color = z.colors[m.key] ?? "#ffffff";
+        const v = z.values[m.key];
+        const outline = L.geoJSON(
+          { type: "Feature", properties: {}, geometry: z.boundary } as Feature,
+          {
+            style: {
+              color: hasImg ? "#ffffff" : color,
+              weight: hasImg ? 1.5 : 2,
+              fillColor: color,
+              fillOpacity: hasImg ? 0 : v == null ? 0 : 0.45,
+            },
+          },
+        );
+        outline.bindTooltip(
+          `<b>${escapeHtml(z.name)}</b><br>${m.label}: ${v == null ? "no reading" : `${v.toFixed(m.digits)}${m.unit}`}${z.ratings[m.key] ? ` · ${escapeHtml(z.ratings[m.key])}` : ""}${z.readAt ? `<br>${new Date(z.readAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : ""}`,
+          { sticky: true },
+        );
+        outline.addTo(group);
+      }
+    }
+    group.addTo(map);
+    pogoRef.current = group;
+  }, [pogo, pogoAttr, shown.pogo, ready, courseId]);
 
   // Finished drawing a new shape: ask what it is.
   useEffect(() => {
@@ -694,7 +774,43 @@ export function LayoutMap({
           </div>
         )}
 
-        {selectedLayer && (
+        {open === "pogo" && pogo.length > 0 && (
+          <div className="flex flex-col gap-3 border-t border-[var(--hair)] p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">POGO readings</span>
+              <span className="text-sm text-[var(--ink-3)]">
+                Latest reading of each zone, with POGO&rsquo;s heatmap
+              </span>
+            </div>
+            <div role="group" aria-label="Measure" className="flex flex-wrap gap-1.5">
+              {POGO_MEASURES.map((m) => (
+                <button
+                  key={m.attr}
+                  type="button"
+                  aria-pressed={pogoAttr === m.attr}
+                  onClick={() => setPogoAttr(m.attr)}
+                  className={`min-h-[32px] rounded-full border px-3 text-[13px] font-semibold ${pogoAttr === m.attr ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--hair)] text-[var(--ink-2)]"}`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-3 text-xs text-[var(--ink-2)]">
+              {POGO_RATINGS.map(([label, color]) => (
+                <span key={label} className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
+                  {label}
+                </span>
+              ))}
+            </div>
+            <p className="text-xs text-[var(--ink-3)]">
+              Ratings use the course&rsquo;s targets in POGO TurfPro. Hover a
+              zone for its reading. Full tables are under Intelligence.
+            </p>
+          </div>
+        )}
+
+        {selectedLayer && selectedLayer.id !== "pogo" && (
           <div className="border-t border-[var(--hair)] p-4">
             <div className="flex items-center gap-2">
               <span
@@ -849,4 +965,8 @@ function roundShape(g: Shape): Shape {
         type: "MultiPolygon",
         coordinates: g.coordinates.map((poly) => poly.map(ring)),
       };
+}
+
+function escapeHtml(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }

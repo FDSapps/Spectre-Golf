@@ -8,6 +8,7 @@ import { hashToken, newToken } from "@/lib/deacon-token";
 import { deaconBookmarklet } from "@/lib/deacon-bookmark";
 import { getMe } from "@/lib/people";
 import { listTurflogicCourses, runTurflogicSync } from "@/lib/turflogic";
+import { checkFeedLink, fetchFeed, runPogoSync } from "@/lib/pogo";
 
 const BUCKET = "course-files";
 const MAX = 50 * 1024 * 1024;
@@ -254,6 +255,7 @@ export async function removeIntegrationAction(
     .maybeSingle();
   if (!data) return;
   if (data.source === "turflogic") await clearTurflogicData(courseId);
+  if (data.source === "pogo") await clearPogoData(courseId);
   await admin.rpc("integration_delete", { p_integration: integrationId });
   revalidatePath(`/courses/${courseId}/data`);
 }
@@ -400,6 +402,107 @@ async function clearTurflogicData(courseId: string) {
     admin.from("turflogic_prescriptions").delete().eq("course_id", courseId),
     admin.from("irrigation_heads").delete().eq("course_id", courseId).eq("source", "turflogic"),
     admin.from("course_features").delete().eq("course_id", courseId).eq("source", "turflogic"),
+  ]);
+  revalidatePath(`/courses/${courseId}/layout`);
+}
+
+// ---- POGO ----
+
+// Saves this course's POGO feed link (it holds POGO's key, so it goes in the
+// vault) and copies the readings right away. The superintendent or Spectre
+// staff.
+export async function linkPogoAction(
+  courseId: string,
+  _prev: IntegrationFormState,
+  form: FormData,
+): Promise<IntegrationFormState> {
+  const me = await canManage(courseId);
+  if (!me) return { error: "Only the superintendent or Spectre staff can connect POGO." };
+  const checked = checkFeedLink(String(form.get("feed") ?? ""));
+  if (checked.error) return { error: checked.error };
+  let name: string | null = null;
+  try {
+    name = (await fetchFeed(checked.url!)).property_name ?? null;
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+
+  const admin = supabaseAdmin();
+  const { data: existing } = await admin
+    .from("course_integrations")
+    .select("id, config")
+    .eq("course_id", courseId)
+    .eq("source", "pogo")
+    .maybeSingle();
+  let id = existing?.id as string | undefined;
+  if (existing) {
+    const before = (existing.config as { property_name?: string })?.property_name ?? null;
+    if (before && before !== name) await clearPogoData(courseId);
+    const { error } = await admin
+      .from("course_integrations")
+      .update({ status: "waiting", last_error: null, updated_at: new Date().toISOString() })
+      .eq("id", existing.id);
+    if (error) return { error: error.message };
+  } else {
+    const { data, error } = await admin
+      .from("course_integrations")
+      .insert({
+        course_id: courseId,
+        kind: "api",
+        provider: "POGO TurfPro",
+        source: "pogo",
+        schedule: "daily",
+        config: { property_name: name },
+        note: "Moisture, EC, salinity and temperature readings from the POGO meter, with heatmaps, for each mapped zone.",
+        created_by: me,
+      })
+      .select("id")
+      .single();
+    if (error) return { error: error.message };
+    id = data.id as string;
+  }
+  const { error: vaultError } = await admin.rpc("integration_save_secret", {
+    p_integration: id,
+    p_secret: checked.url,
+  });
+  if (vaultError) return { error: `Couldn't save the link: ${vaultError.message}` };
+
+  const res = await runPogoSync(id!);
+  revalidatePath(`/courses/${courseId}/data`);
+  if (res.error) return { error: `Linked, but the first copy failed: ${res.error}` };
+  const c = res.counts!;
+  return {
+    ok: `Linked to ${name ?? "POGO"}. ${c.zones} zones, ${c.readings} with readings.`,
+  };
+}
+
+export async function syncPogoAction(
+  courseId: string,
+  integrationId: string,
+): Promise<{ error?: string; ok?: string }> {
+  if (!(await canManage(courseId)))
+    return { error: "Only the superintendent or Spectre staff can do that." };
+  const { data } = await supabaseAdmin()
+    .from("course_integrations")
+    .select("id")
+    .eq("id", integrationId)
+    .eq("course_id", courseId)
+    .eq("source", "pogo")
+    .maybeSingle();
+  if (!data) return { error: "That POGO link wasn't found." };
+  const res = await runPogoSync(integrationId);
+  revalidatePath(`/courses/${courseId}/data`);
+  if (res.error) return { error: res.error };
+  const n = res.counts!.new_readings;
+  return { ok: n ? `${n} new ${n === 1 ? "reading" : "readings"}.` : "Up to date." };
+}
+
+// Removes what a POGO link copied in.
+async function clearPogoData(courseId: string) {
+  const admin = supabaseAdmin();
+  await Promise.all([
+    admin.from("pogo_readings").delete().eq("course_id", courseId),
+    admin.from("pogo_zones").delete().eq("course_id", courseId),
   ]);
   revalidatePath(`/courses/${courseId}/layout`);
 }
