@@ -129,13 +129,12 @@ async function pogoZones(courseId: string): Promise<PogoZone[]> {
   await refreshPogoIfStale(courseId);
   const admin = supabaseAdmin();
   const [{ data: zones }, { data: readings }] = await Promise.all([
-    admin.from("pogo_zones").select("zone_name, zone_type, boundary").eq("course_id", courseId),
+    admin.from("pogo_zones").select("zone_name, zone_type, boundary").eq("course_id", courseId).limit(1000),
     admin
-      .from("pogo_readings")
+      .from("pogo_latest")
       .select("zone_name, read_at, num_samples, moisture, ec, salinity_index, surface_heat_f, soil_temp_f, ratings, colors, images, img_extent")
       .eq("course_id", courseId)
-      .order("read_at", { ascending: false })
-      .limit(2000),
+      .limit(1000),
   ]);
   const latest = new Map<string, NonNullable<typeof readings>[number]>();
   for (const r of readings ?? []) if (!latest.has(r.zone_name)) latest.set(r.zone_name, r);

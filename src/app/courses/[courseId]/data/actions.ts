@@ -8,7 +8,7 @@ import { hashToken, newToken } from "@/lib/deacon-token";
 import { deaconBookmarklet } from "@/lib/deacon-bookmark";
 import { getMe } from "@/lib/people";
 import { listTurflogicCourses, runTurflogicSync } from "@/lib/turflogic";
-import { checkFeedLink, fetchFeed, runPogoSync } from "@/lib/pogo";
+import { checkFeedLink, fetchFeed, runPogoBackfill, runPogoSync } from "@/lib/pogo";
 
 const BUCKET = "course-files";
 const MAX = 50 * 1024 * 1024;
@@ -468,11 +468,16 @@ export async function linkPogoAction(
   if (vaultError) return { error: `Couldn't save the link: ${vaultError.message}` };
 
   const res = await runPogoSync(id!);
+  if (res.error) {
+    revalidatePath(`/courses/${courseId}/data`);
+    return { error: `Linked, but the first copy failed: ${res.error}` };
+  }
+  // Start on the history; the daily sync (or "Fetch older history") finishes it.
+  const h = await runPogoBackfill(id!, 40_000);
   revalidatePath(`/courses/${courseId}/data`);
-  if (res.error) return { error: `Linked, but the first copy failed: ${res.error}` };
   const c = res.counts!;
   return {
-    ok: `Linked to ${name ?? "POGO"}. ${c.zones} zones, ${c.readings} with readings.`,
+    ok: `Linked to ${name ?? "POGO"}. ${c.zones} zones, ${c.readings} with readings. History: ${h.added} past readings so far, ${h.done} of ${h.zones} zones complete${h.done < h.zones ? " (the rest continues automatically)" : ""}.`,
   };
 }
 
@@ -495,6 +500,29 @@ export async function syncPogoAction(
   if (res.error) return { error: res.error };
   const n = res.counts!.new_readings;
   return { ok: n ? `${n} new ${n === 1 ? "reading" : "readings"}.` : "Up to date." };
+}
+
+// Fetches more of the course's POGO history (about 50 seconds' worth).
+export async function backfillPogoAction(
+  courseId: string,
+  integrationId: string,
+): Promise<{ error?: string; ok?: string }> {
+  if (!(await canManage(courseId)))
+    return { error: "Only the superintendent or Spectre staff can do that." };
+  const { data } = await supabaseAdmin()
+    .from("course_integrations")
+    .select("id")
+    .eq("id", integrationId)
+    .eq("course_id", courseId)
+    .eq("source", "pogo")
+    .maybeSingle();
+  if (!data) return { error: "That POGO link wasn't found." };
+  const h = await runPogoBackfill(integrationId, 50_000);
+  revalidatePath(`/courses/${courseId}/data`);
+  if (h.error && !h.added) return { error: h.error };
+  return {
+    ok: `${h.added} past readings added. ${h.done} of ${h.zones} zones have their full history${h.done < h.zones ? "; press again to continue" : ""}.`,
+  };
 }
 
 // Removes what a POGO link copied in.
