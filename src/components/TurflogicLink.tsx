@@ -80,8 +80,12 @@ export function TurflogicLink({
 // "Sync now" for a linked course.
 export function TurflogicSync({
   sync,
+  label = "Sync now",
+  busyLabel = "Copying…",
 }: {
   sync: () => Promise<{ error?: string; ok?: string }>;
+  label?: string;
+  busyLabel?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ error?: string; ok?: string } | null>(null);
@@ -98,7 +102,7 @@ export function TurflogicSync({
           setBusy(false);
         }}
       >
-        {busy ? "Copying…" : "Sync now"}
+        {busy ? busyLabel : label}
       </button>
       {msg?.error && (
         <p role="alert" className="text-sm text-[var(--bad)]">

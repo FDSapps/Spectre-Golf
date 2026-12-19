@@ -74,6 +74,7 @@ export type PogoFeed = {
   property_link?: string;
   map_link?: string;
   zones: {
+    zone_id?: number | null;
     zone_name: string;
     zone_type_name?: string | null;
     boundary?: string | null;
@@ -81,10 +82,10 @@ export type PogoFeed = {
   }[];
 };
 
-export async function fetchFeed(feedUrl: string): Promise<PogoFeed> {
+async function getJson<T>(url: string): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(withKey(feedUrl, null), {
+    res = await fetch(url, {
       headers: { Accept: "application/json" },
       cache: "no-store",
       signal: AbortSignal.timeout(30_000),
@@ -93,16 +94,48 @@ export async function fetchFeed(feedUrl: string): Promise<PogoFeed> {
     throw new PogoError(`Couldn't reach POGO (${(e as Error).message}).`);
   }
   if (!res.ok) {
+    let detail = "";
+    try {
+      const b = await res.json();
+      detail = typeof b?.detail === "string" ? b.detail : typeof b?.message === "string" ? b.message : "";
+    } catch {
+      /* not JSON */
+    }
     const why: Record<number, string> = {
       401: "POGO refused the key in the feed link (wrong, expired or revoked).",
       403: "POGO refused the key in the feed link (wrong, expired or revoked).",
       404: "POGO has no feed at that link.",
     };
-    throw new PogoError(why[res.status] ?? `POGO answered ${res.status}.`);
+    throw new PogoError(why[res.status] ?? `POGO answered ${res.status}${detail ? `: ${detail}` : ""}.`);
   }
-  const body = (await res.json()) as PogoFeed;
+  return (await res.json()) as T;
+}
+
+// integration-1: every zone with its latest reading (and its zone_id).
+export async function fetchFeed(feedUrl: string): Promise<PogoFeed> {
+  const u = new URL(withKey(feedUrl, null));
+  u.searchParams.set("include_zone_ids", "true");
+  const body = await getJson<PogoFeed>(u.toString());
   if (!body || !Array.isArray(body.zones)) throw new PogoError("POGO's answer had no zones in it.");
   return body;
+}
+
+// integration-2: one zone's sessions between two days (at most 90 days).
+export async function fetchZoneHistory(
+  feedUrl: string,
+  zoneId: number,
+  start: string,
+  end: string,
+): Promise<Conditions[]> {
+  const u = new URL(withKey(feedUrl, null));
+  u.pathname = u.pathname.replace(/integration-1\/?$/, "integration-2");
+  if (!/integration-2$/.test(u.pathname)) throw new PogoError("Can't work out POGO's history link from the feed link.");
+  u.searchParams.delete("include_zone_ids");
+  u.searchParams.set("zone_id", String(zoneId));
+  u.searchParams.set("start_date", start);
+  u.searchParams.set("end_date", end);
+  const body = await getJson<{ records?: Conditions[] }>(u.toString());
+  return Array.isArray(body?.records) ? body.records.filter((r) => r?.timestamp) : [];
 }
 
 // WKT "POLYGON((lng lat, …), (…))" or "MULTIPOLYGON(((…)))" → GeoJSON.
@@ -225,10 +258,42 @@ async function feedLinkFor(integrationId: string): Promise<string> {
   return String(data);
 }
 
+// Adds readings, skipping any already kept. Returns how many were new.
+async function saveReadings(rows: NonNullable<ReturnType<typeof readingRow>>[]): Promise<number> {
+  const db = supabaseAdmin();
+  let added = 0;
+  for (let i = 0; i < rows.length; i += 500) {
+    const { data, error } = await db
+      .from("pogo_readings")
+      .upsert(rows.slice(i, i + 500), { onConflict: "course_id,zone_name,read_local", ignoreDuplicates: true })
+      .select("id");
+    if (error) throw new PogoError(error.message);
+    added += data?.length ?? 0;
+  }
+  return added;
+}
+
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+const addDays = (day: string, n: number) => ymd(new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000));
+
+// Runs fn over items, a few at a time.
+async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (next < items.length) await fn(items[next++]);
+    }),
+  );
+}
+
+async function courseTz(courseId: string) {
+  const { data } = await supabaseAdmin().from("courses").select("timezone").eq("id", courseId).maybeSingle();
+  return data?.timezone || "UTC";
+}
+
 async function syncCourse(courseId: string, integrationId: string, feedUrl: string): Promise<PogoCounts> {
   const db = supabaseAdmin();
-  const { data: course } = await db.from("courses").select("timezone").eq("id", courseId).maybeSingle();
-  const tz = course?.timezone || "UTC";
+  const tz = await courseTz(courseId);
   const feed = await fetchFeed(feedUrl);
 
   const now = new Date().toISOString();
@@ -236,6 +301,7 @@ async function syncCourse(courseId: string, integrationId: string, feedUrl: stri
     .filter((z) => str(z.zone_name))
     .map((z) => ({
       course_id: courseId,
+      zone_id: Number.isFinite(Number(z.zone_id)) && z.zone_id != null ? Number(z.zone_id) : null,
       zone_name: z.zone_name.trim(),
       zone_type: z.zone_type_name ?? null,
       boundary: wktToGeoJSON(z.boundary),
@@ -246,24 +312,43 @@ async function syncCourse(courseId: string, integrationId: string, feedUrl: stri
     if (error) throw new PogoError(error.message);
   }
 
+  // What Spectre had for each zone before this sync.
+  const { data: before } = await db
+    .from("pogo_latest")
+    .select("zone_name, read_local")
+    .eq("course_id", courseId)
+    .limit(5000);
+  const had = new Map((before ?? []).map((b) => [b.zone_name as string, b.read_local as string]));
+
   const rows = feed.zones
     .filter((z) => str(z.zone_name) && z.conditions?.timestamp)
     .map((z) => readingRow(courseId, { ...z, zone_name: z.zone_name.trim() }, z.conditions!, tz))
     .filter((r): r is NonNullable<typeof r> => r !== null);
-  let fresh = rows.length;
-  if (rows.length) {
-    const { data: have } = await db
-      .from("pogo_readings")
-      .select("zone_name, read_local")
-      .eq("course_id", courseId)
-      .in("read_local", [...new Set(rows.map((r) => r.read_local))]);
-    const seen = new Set((have ?? []).map((h) => `${h.zone_name}|${h.read_local}`));
-    fresh = rows.filter((r) => !seen.has(`${r.zone_name}|${r.read_local}`)).length;
-    const { error } = await db
-      .from("pogo_readings")
-      .upsert(rows, { onConflict: "course_id,zone_name,read_local" });
-    if (error) throw new PogoError(error.message);
-  }
+  let fresh = await saveReadings(rows);
+
+  // A zone read more than once since the last sync: fetch the sessions in
+  // between from the history endpoint.
+  const gaps = feed.zones.filter((z) => {
+    const last = had.get(z.zone_name.trim());
+    const ts = z.conditions?.timestamp;
+    return z.zone_id != null && last && ts && String(ts).slice(0, 10) > last.slice(0, 10);
+  });
+  await pool(gaps, 4, async (z) => {
+    const start = had.get(z.zone_name.trim())!.slice(0, 10);
+    const end = String(z.conditions!.timestamp).slice(0, 10);
+    for (let s = start; s <= end; s = addDays(s, 90)) {
+      const e = addDays(s, 89) < end ? addDays(s, 89) : end;
+      try {
+        const recs = await fetchZoneHistory(feedUrl, Number(z.zone_id), s, e);
+        const n = await saveReadings(
+          recs.map((c) => readingRow(courseId, { ...z, zone_name: z.zone_name.trim() }, c, tz)).filter((r): r is NonNullable<typeof r> => r !== null),
+        );
+        fresh += n; // (not "fresh += await", which loses counts across the pool)
+      } catch {
+        /* the backfill or the next sync fills it */
+      }
+    }
+  });
 
   // Non-secret details shown on the Integrations card.
   const { data: cur } = await db.from("course_integrations").select("config").eq("id", integrationId).maybeSingle();
@@ -281,6 +366,82 @@ async function syncCourse(courseId: string, integrationId: string, feedUrl: stri
     .eq("id", integrationId);
 
   return { zones: zones.length, readings: rows.length, new_readings: fresh };
+}
+
+// ---- History backfill ----
+//
+// Walks each zone back from today in 90-day windows (POGO's limit) until a
+// whole year comes back empty. Long histories take many requests, so a run
+// stops when its time is up and the next run carries on where it left off.
+
+export type BackfillResult = { zones: number; done: number; added: number; error?: string };
+
+const OLDEST = "2012-01-01";
+const EMPTY_WINDOWS_TO_STOP = 4;
+
+export async function runPogoBackfill(integrationId: string, budgetMs = 240_000): Promise<BackfillResult> {
+  const t0 = Date.now();
+  const db = supabaseAdmin();
+  const { data: link } = await db
+    .from("course_integrations")
+    .select("id, course_id")
+    .eq("id", integrationId)
+    .eq("source", "pogo")
+    .maybeSingle();
+  if (!link) return { zones: 0, done: 0, added: 0, error: "That POGO link wasn't found." };
+  const courseId = link.course_id as string;
+  let feedUrl: string;
+  try {
+    feedUrl = await feedLinkFor(link.id);
+  } catch (e) {
+    return { zones: 0, done: 0, added: 0, error: (e as Error).message };
+  }
+  const tz = await courseTz(courseId);
+  const { data: zoneRows } = await db
+    .from("pogo_zones")
+    .select("id, zone_id, zone_name, zone_type, history_from, history_empty, history_done")
+    .eq("course_id", courseId)
+    .limit(5000);
+  const all = (zoneRows ?? []).filter((z) => z.zone_id != null);
+  const todo = all.filter((z) => !z.history_done);
+  let added = 0;
+  let error: string | undefined;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date());
+
+  await pool(todo, 4, async (z) => {
+    let from: string | null = z.history_from;
+    let empty: number = z.history_empty ?? 0;
+    let done = false;
+    while (!done && Date.now() - t0 < budgetMs) {
+      const end = from ? addDays(from, -1) : today;
+      const start = addDays(end, -89);
+      let recs: Conditions[];
+      try {
+        recs = await fetchZoneHistory(feedUrl, Number(z.zone_id), start, end);
+      } catch (e) {
+        error = (e as Error).message;
+        return;
+      }
+      const n = await saveReadings(
+        recs.map((c) => readingRow(courseId, { zone_name: z.zone_name, zone_type_name: z.zone_type }, c, tz)).filter((r): r is NonNullable<typeof r> => r !== null),
+      );
+      added += n;
+      from = start;
+      empty = recs.length ? 0 : empty + 1;
+      done = empty >= EMPTY_WINDOWS_TO_STOP || start <= OLDEST;
+      await db
+        .from("pogo_zones")
+        .update({ history_from: from, history_empty: empty, history_done: done })
+        .eq("id", z.id);
+    }
+  });
+
+  const { count } = await db
+    .from("pogo_zones")
+    .select("id", { count: "exact", head: true })
+    .eq("course_id", courseId)
+    .eq("history_done", true);
+  return { zones: all.length, done: count ?? 0, added, error };
 }
 
 export async function runPogoSync(integrationId: string): Promise<{ counts?: PogoCounts; error?: string }> {

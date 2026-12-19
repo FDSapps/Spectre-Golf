@@ -28,6 +28,7 @@ import {
   linkTurflogicAction,
   makeDeaconBookmarkAction,
   removeFileAction,
+  backfillPogoAction,
   syncPogoAction,
   syncTurflogicAction,
   removeIntegrationAction,
@@ -36,6 +37,8 @@ import {
 } from "./actions";
 
 export const dynamic = "force-dynamic";
+// Linking POGO copies its history, which can take a minute.
+export const maxDuration = 120;
 
 type FileRow = {
   id: string;
@@ -237,7 +240,12 @@ export default async function DataPage({
           },
           {
             title: "Copied so far",
-            fields: [...pogoCard.counts, { k: "Latest reading", v: pogoCard.latest }],
+            fields: [
+              ...pogoCard.counts,
+              { k: "Earliest reading", v: pogoCard.earliest },
+              { k: "Latest reading", v: pogoCard.latest },
+              { k: "History fetched", v: pogoCard.history, wide: true },
+            ],
           },
           {
             title: "Collecting",
@@ -265,6 +273,13 @@ export default async function DataPage({
           <div key={i.id} className="flex flex-col gap-3 border-t border-[var(--hair)] pt-3">
             {pogoRelinking && <PogoLink action={linkPogoAction.bind(null, courseId)} linked />}
             <TurflogicSync sync={syncPogoAction.bind(null, courseId, i.id)} />
+            {pogoCard.historyLeft && (
+              <TurflogicSync
+                sync={backfillPogoAction.bind(null, courseId, i.id)}
+                label="Fetch older history now"
+                busyLabel="Fetching history…"
+              />
+            )}
             <div className="flex flex-wrap gap-2">
               <form action={setIntegrationPausedAction.bind(null, courseId, i.id, i.status !== "paused")}>
                 <button className="btn min-h-[34px] px-3 text-[13px]">
@@ -770,9 +785,10 @@ async function turflogicDetails(courseId: string, integrationId: string | null) 
 
 // Counts, latest reading and recent syncs for the POGO card.
 async function pogoDetails(courseId: string, integrationId: string | null) {
-  if (!integrationId) return { counts: [], latest: null, runs: [] as string[][] };
+  if (!integrationId)
+    return { counts: [], latest: null, earliest: null, history: null, historyLeft: false, runs: [] as string[][] };
   const admin = supabaseAdmin();
-  const [zones, readings, latest, runs] = await Promise.all([
+  const [zones, readings, latest, runs, earliest, hist] = await Promise.all([
     admin.from("pogo_zones").select("id", { count: "exact", head: true }).eq("course_id", courseId),
     admin.from("pogo_readings").select("id", { count: "exact", head: true }).eq("course_id", courseId),
     admin.from("pogo_readings").select("read_at").eq("course_id", courseId).order("read_at", { ascending: false }).limit(1).maybeSingle(),
@@ -782,10 +798,21 @@ async function pogoDetails(courseId: string, integrationId: string | null) {
       .eq("integration_id", integrationId)
       .order("started_at", { ascending: false })
       .limit(10),
+    admin.from("pogo_readings").select("read_at").eq("course_id", courseId).order("read_at").limit(1).maybeSingle(),
+    admin.from("pogo_zones").select("history_done, zone_id").eq("course_id", courseId).not("zone_id", "is", null).limit(5000),
   ]);
   const when = (iso: string) =>
     new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const hz = hist.data ?? [];
+  const hDone = hz.filter((z) => z.history_done).length;
   return {
+    earliest: earliest.data ? date(earliest.data.read_at) : null,
+    history: hz.length
+      ? hDone === hz.length
+        ? `Complete for all ${hz.length} zones`
+        : `${hDone} of ${hz.length} zones complete; the daily sync keeps going`
+      : null,
+    historyLeft: hz.length > 0 && hDone < hz.length,
     counts: [
       { k: "Mapped zones", v: String(zones.count ?? 0) },
       { k: "Readings kept", v: String(readings.count ?? 0) },
