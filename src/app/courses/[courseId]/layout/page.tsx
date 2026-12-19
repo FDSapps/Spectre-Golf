@@ -2,7 +2,8 @@ import { notFound, redirect } from "next/navigation";
 import { getMe } from "@/lib/people";
 import { getCourseAccess } from "@/lib/shell";
 import { supabaseAdmin, supabaseForUser } from "@/lib/supabase";
-import { LayoutMap, type MapLayer } from "@/components/LayoutMap";
+import { LayoutMap, type MapLayer, type PogoZone } from "@/components/LayoutMap";
+import { refreshPogoIfStale } from "@/lib/pogo";
 import type { CourseFeature } from "@/lib/course-features";
 
 export const dynamic = "force-dynamic";
@@ -79,6 +80,19 @@ export default async function LayoutPage({
     .eq("course_id", courseId)
     .limit(5000);
   const features = (featureRows ?? []) as CourseFeature[];
+  const pogo = await pogoZones(courseId);
+  const layers: MapLayer[] = pogo.length
+    ? [
+        {
+          id: "pogo",
+          title: "POGO readings",
+          color: "#2D882D",
+          count: pogo.filter((z) => z.readAt).length,
+          source: "the POGO TurfPro moisture meter",
+        },
+        ...LAYERS,
+      ]
+    : LAYERS;
 
   const center =
     course?.latitude != null && course?.longitude != null
@@ -100,11 +114,50 @@ export default async function LayoutPage({
         center={center}
         features={features}
         canEdit={access.settings}
-        layers={LAYERS}
+        layers={layers}
+        pogo={pogo}
         settingsHref={
           access.settings ? `/courses/${courseId}?section=details&edit=1` : null
         }
       />
     </div>
   );
+}
+
+// POGO zones with each zone's latest reading, for the heatmap layer.
+async function pogoZones(courseId: string): Promise<PogoZone[]> {
+  await refreshPogoIfStale(courseId);
+  const admin = supabaseAdmin();
+  const [{ data: zones }, { data: readings }] = await Promise.all([
+    admin.from("pogo_zones").select("zone_name, zone_type, boundary").eq("course_id", courseId),
+    admin
+      .from("pogo_readings")
+      .select("zone_name, read_at, num_samples, moisture, ec, salinity_index, surface_heat_f, soil_temp_f, ratings, colors, images, img_extent")
+      .eq("course_id", courseId)
+      .order("read_at", { ascending: false })
+      .limit(2000),
+  ]);
+  const latest = new Map<string, NonNullable<typeof readings>[number]>();
+  for (const r of readings ?? []) if (!latest.has(r.zone_name)) latest.set(r.zone_name, r);
+  return (zones ?? []).map((z) => {
+    const r = latest.get(z.zone_name);
+    return {
+      name: z.zone_name,
+      type: z.zone_type,
+      boundary: z.boundary,
+      readAt: r?.read_at ?? null,
+      samples: r?.num_samples ?? null,
+      values: {
+        moisture: r?.moisture ?? null,
+        ec: r?.ec ?? null,
+        salinity_index: r?.salinity_index ?? null,
+        surface_heat_f: r?.surface_heat_f ?? null,
+        soil_temp_f: r?.soil_temp_f ?? null,
+      },
+      ratings: (r?.ratings as Record<string, string>) ?? {},
+      colors: (r?.colors as Record<string, string>) ?? {},
+      images: Object.keys((r?.images as Record<string, string>) ?? {}),
+      extent: r?.img_extent ?? null,
+    };
+  });
 }
