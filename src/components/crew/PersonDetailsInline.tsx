@@ -204,12 +204,12 @@ function InlineRow({
             </span>
           )
         ) : (
-          <div ref={boxRef} className="flex flex-col gap-1.5 py-1" onKeyDown={keys}>
+          <div ref={boxRef} className="flex flex-col gap-1.5 py-0.5" onKeyDown={keys}>
             {row.options ? (
               <select
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                className="field w-full"
+                className="field w-full !min-h-8 !px-2 md:!text-[13.5px]"
                 disabled={pending}
               >
                 {row.options.map((o) => (
@@ -219,13 +219,13 @@ function InlineRow({
                 ))}
               </select>
             ) : row.field === "phone" ? (
-              <PhoneInput value={current || undefined} onChange={setDraft} />
+              <PhoneInput value={current || undefined} onChange={setDraft} compact />
             ) : (
               <input
                 type={row.field === "email" ? "email" : "text"}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                className="field w-full"
+                className="field w-full !min-h-8 !px-2 md:!text-[13.5px]"
                 disabled={pending}
                 autoComplete="off"
               />
@@ -243,7 +243,7 @@ function InlineRow({
             <span className="flex flex-wrap gap-2">
               <button
                 type="button"
-                className="btn-pri min-h-9 px-4 text-sm"
+                className="btn-pri !min-h-8 !px-3 text-[13px]"
                 onClick={save}
                 disabled={pending}
               >
@@ -251,7 +251,7 @@ function InlineRow({
               </button>
               <button
                 type="button"
-                className="btn min-h-9 text-sm"
+                className="btn !min-h-8 !px-3 text-[13px]"
                 onClick={() => onClose()}
                 disabled={pending}
               >
@@ -260,7 +260,7 @@ function InlineRow({
               {(row.field === "phone" || row.field === "email") && current && (
                 <button
                   type="button"
-                  className="min-h-9 px-2 text-sm text-[var(--ink-3)] hover:text-[var(--bad)]"
+                  className="min-h-8 px-2 text-[13px] text-[var(--ink-3)] hover:text-[var(--bad)]"
                   disabled={pending}
                   onClick={() => {
                     setError(null);
@@ -392,7 +392,7 @@ function ManageBar({
           <span className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="btn-pri min-h-9 px-4 text-sm"
+              className="btn-pri !min-h-8 !px-3 text-[13px]"
               style={{ background: "var(--bad)" }}
               disabled={pending}
               onClick={() =>
@@ -410,7 +410,7 @@ function ManageBar({
             </button>
             <button
               type="button"
-              className="btn min-h-9 text-sm"
+              className="btn !min-h-8 !px-3 text-[13px]"
               disabled={pending}
               onClick={() => setConfirming(false)}
             >

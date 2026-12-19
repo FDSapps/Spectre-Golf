@@ -17,6 +17,7 @@ export function PhoneInput({
   onCountryChange,
   inputLabel = "Phone number",
   autoFocus,
+  compact = false,
 }: {
   name?: string;
   defaultCountry?: CountryCode;
@@ -26,6 +27,7 @@ export function PhoneInput({
   onCountryChange?: (country: CountryCode) => void;
   inputLabel?: string;
   autoFocus?: boolean;
+  compact?: boolean; // matches 13.5px body text, for in-place editing
 }) {
   // A stored number (+15125550100) opens on its own country.
   const initial = value ? parsePhoneNumberFromString(value) : undefined;
@@ -48,10 +50,10 @@ export function PhoneInput({
     : "border-[var(--hair-2)] bg-[var(--panel)] text-[var(--ink)] focus-within:outline-[var(--accent-line)]";
 
   return (
-    <div className={`flex min-h-11 w-full items-stretch overflow-hidden rounded-lg border focus-within:outline focus-within:outline-2 ${box}`}>
-      <label className={`relative flex shrink-0 items-center gap-1.5 border-r px-3 ${dark ? "border-[#2b4a72]" : "border-[var(--hair)] bg-[var(--panel-2)]"}`}>
-        <span aria-hidden="true" className="text-lg leading-none">{current.flag}</span>
-        <span aria-hidden="true" className="text-sm tabular-nums">{current.dial}</span>
+    <div className={`flex ${compact ? "min-h-8" : "min-h-11"} w-full items-stretch overflow-hidden rounded-lg border focus-within:outline focus-within:outline-2 ${box}`}>
+      <label className={`relative flex shrink-0 items-center gap-1.5 border-r ${compact ? "px-2" : "px-3"} ${dark ? "border-[#2b4a72]" : "border-[var(--hair)] bg-[var(--panel-2)]"}`}>
+        <span aria-hidden="true" className={`${compact ? "text-base" : "text-lg"} leading-none`}>{current.flag}</span>
+        <span aria-hidden="true" className={`${compact ? "text-[13px]" : "text-sm"} tabular-nums`}>{current.dial}</span>
         <span aria-hidden="true" className="text-[10px] opacity-60">▾</span>
         <select
           aria-label="Country code"
@@ -81,7 +83,7 @@ export function PhoneInput({
           if (parsed?.country) update(parsed.formatNational(), parsed.country);
           else update(v, country);
         }}
-        className={`min-w-0 flex-1 bg-transparent px-3 text-base outline-none ${dark ? "placeholder:text-[#6f87a6]" : "placeholder:text-[var(--ink-3)]"}`}
+        className={`min-w-0 flex-1 bg-transparent ${compact ? "px-2 text-base md:text-[13.5px]" : "px-3 text-base"} outline-none ${dark ? "placeholder:text-[#6f87a6]" : "placeholder:text-[var(--ink-3)]"}`}
       />
       {name && <input type="hidden" name={name} value={full} />}
     </div>
