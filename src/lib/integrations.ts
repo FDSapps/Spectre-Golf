@@ -61,6 +61,7 @@ export type IntegrationRow = {
     username?: string;
     account?: string;
     folder?: string;
+    run_at?: string; // Deacon: daily run time, "HH:MM" course time
   };
   secret_id: string | null;
   schedule: Schedule;

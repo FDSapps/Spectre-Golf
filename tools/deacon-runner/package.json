@@ -1,0 +1,13 @@
+{
+  "name": "spectre-deacon-runner",
+  "private": true,
+  "type": "module",
+  "description": "Runs each course's daily USGA Deacon pull into Spectre from your own Mac.",
+  "scripts": {
+    "run": "node run.mjs",
+    "now": "node run.mjs --now"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}
