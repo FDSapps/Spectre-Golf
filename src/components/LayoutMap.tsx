@@ -105,13 +105,24 @@ export type PogoZone = {
   ratings: Record<string, string>;
   colors: Record<string, string>;
   images: string[]; // attribute codes with a heatmap (M, E, S, T)
-  extent: { min_lng: number; max_lng: number; min_lat: number; max_lat: number } | null;
+  extent: {
+    min_lng: number;
+    max_lng: number;
+    min_lat: number;
+    max_lat: number;
+  } | null;
 };
 const POGO_MEASURES = [
   { attr: "M", key: "moisture", label: "Moisture", unit: "%", digits: 1 },
   { attr: "E", key: "ec", label: "EC", unit: " dS/m", digits: 2 },
   { attr: "S", key: "salinity_index", label: "Salinity", unit: "", digits: 1 },
-  { attr: "T", key: "surface_heat_f", label: "Surface temp", unit: "°F", digits: 0 },
+  {
+    attr: "T",
+    key: "surface_heat_f",
+    label: "Surface temp",
+    unit: "°F",
+    digits: 0,
+  },
 ] as const;
 const POGO_RATINGS = [
   ["Critically Low", "#AF4440"],
@@ -169,6 +180,7 @@ export function LayoutMap({
   const [drawing, setDrawing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   const box = useRef<HTMLDivElement>(null);
   const LRef = useRef<typeof Leaflet | null>(null);
@@ -176,7 +188,8 @@ export function LayoutMap({
   const tilesRef = useRef<Leaflet.TileLayer | null>(null);
   const shapesRef = useRef<Leaflet.GeoJSON | null>(null);
   const pogoRef = useRef<Leaflet.LayerGroup | null>(null);
-  const [pogoAttr, setPogoAttr] = useState<(typeof POGO_MEASURES)[number]["attr"]>("M");
+  const [pogoAttr, setPogoAttr] =
+    useState<(typeof POGO_MEASURES)[number]["attr"]>("M");
   const layerById = useRef(new Map<string, Leaflet.Path>());
   const fitted = useRef(false);
 
@@ -225,6 +238,30 @@ export function LayoutMap({
       fitted.current = false;
     };
   }, [center]);
+
+  // Leaflet must be told when its box changes size (taller window, expand).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !box.current) return;
+    const ro = new ResizeObserver(() => map.invalidateSize());
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, [ready]);
+
+  // Expanded: Esc returns to the page; the page behind stops scrolling.
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !drawing) setExpanded(false);
+    };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [expanded, drawing]);
 
   // Background: satellite photos, a street map, or nothing (drawing only).
   useEffect(() => {
@@ -319,7 +356,11 @@ export function LayoutMap({
     for (const z of pogo) {
       const hasImg = z.extent && z.images.includes(m.attr);
       if (hasImg && z.extent) {
-        const q = new URLSearchParams({ zone: z.name, attr: m.attr, t: z.readAt ?? "" });
+        const q = new URLSearchParams({
+          zone: z.name,
+          attr: m.attr,
+          t: z.readAt ?? "",
+        });
         L.imageOverlay(
           `/api/courses/${courseId}/pogo/image?${q}`,
           [
@@ -525,8 +566,16 @@ export function LayoutMap({
   const totalM2 = features.reduce((s, f) => s + Number(f.area_m2 ?? 0), 0);
 
   return (
-    <div className="card flex min-h-[640px] flex-col overflow-hidden md:flex-row">
-      <div className="flex w-full shrink-0 flex-col gap-2 border-[var(--hair)] p-3 md:w-[300px] md:border-r">
+    <div
+      className={
+        expanded
+          ? "fixed inset-0 z-[100] flex flex-col overflow-hidden bg-white md:flex-row"
+          : "card flex flex-col overflow-hidden md:flex-row"
+      }
+    >
+      <div
+        className={`flex w-full shrink-0 flex-col gap-2 border-[var(--hair)] p-3 md:w-[300px] md:border-r ${expanded ? "max-h-[30vh] overflow-y-auto md:max-h-none" : ""}`}
+      >
         <span className="lbl px-1">Layers</span>
         {layerCard({
           id: "course",
@@ -538,8 +587,10 @@ export function LayoutMap({
         {layers.map(layerCard)}
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="relative min-h-[460px] flex-1 bg-[#dfe5eb]">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          className={`relative bg-[#dfe5eb] ${expanded ? "min-h-[300px] flex-1" : "h-[max(460px,calc(100dvh-220px))]"}`}
+        >
           {center ? (
             <>
               <div ref={box} className="absolute inset-0" />
@@ -560,6 +611,36 @@ export function LayoutMap({
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                aria-pressed={expanded}
+                title={
+                  expanded
+                    ? "Back to page (Esc)"
+                    : "Expand map to fill the screen"
+                }
+                className="absolute right-3 top-[52px] z-[500] inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-white px-3 text-[12.5px] font-semibold text-[var(--ink-2)] shadow"
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  width="14"
+                  height="14"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  {expanded ? (
+                    <path d="M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4" />
+                  ) : (
+                    <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />
+                  )}
+                </svg>
+                {expanded ? "Exit full screen" : "Expand"}
+              </button>
               {canEdit && !drawing && !pending && (
                 <div className="absolute bottom-6 left-3 z-[500] flex flex-wrap gap-1.5 rounded-xl bg-white p-1.5 shadow">
                   <button
@@ -626,205 +707,221 @@ export function LayoutMap({
           )}
         </div>
 
-        {open === "course" && (
-          <div className="flex flex-col gap-3 border-t border-[var(--hair)] p-4">
-            {pending ? (
-              <FeatureForm
-                title="New outline"
-                area={shapeArea(pending.geom)}
-                busy={busy}
-                onCancel={cancelDraw}
-                onSave={(kind, hole, name) =>
-                  run(async () => {
-                    must(
-                      await saveFeatureAction(courseId, null, {
-                        kind,
-                        hole,
-                        name,
-                        geom: roundShape(pending.geom),
-                      }),
-                    );
-                    pending.layer.remove();
-                    setPending(null);
-                    return `${kindInfo(kind).label} saved.`;
-                  })
-                }
-              />
-            ) : selected ? (
-              <FeatureForm
-                key={selected.id}
-                title={`${kindInfo(selected.kind).label}${selected.hole ? ` · Hole ${selected.hole}` : ""}`}
-                subtitle={SOURCE_LABEL[selected.source]}
-                area={Number(selected.area_m2 ?? 0)}
-                initial={selected}
-                busy={busy}
-                readOnly={!canEdit}
-                editing={editing}
-                onEditShape={startEdit}
-                onCancel={() => {
-                  if (editing) {
-                    stopEdit();
-                    router.refresh();
+        <div
+          className={
+            expanded ? "max-h-[40vh] shrink-0 overflow-y-auto" : "contents"
+          }
+        >
+          {open === "course" && (
+            <div className="flex flex-col gap-3 border-t border-[var(--hair)] p-4">
+              {pending ? (
+                <FeatureForm
+                  title="New outline"
+                  area={shapeArea(pending.geom)}
+                  busy={busy}
+                  onCancel={cancelDraw}
+                  onSave={(kind, hole, name) =>
+                    run(async () => {
+                      must(
+                        await saveFeatureAction(courseId, null, {
+                          kind,
+                          hole,
+                          name,
+                          geom: roundShape(pending.geom),
+                        }),
+                      );
+                      pending.layer.remove();
+                      setPending(null);
+                      return `${kindInfo(kind).label} saved.`;
+                    })
                   }
-                  setSelectedId(null);
-                }}
-                onDelete={() =>
-                  run(async () => {
-                    must(await deleteFeatureAction(courseId, selected.id));
+                />
+              ) : selected ? (
+                <FeatureForm
+                  key={selected.id}
+                  title={`${kindInfo(selected.kind).label}${selected.hole ? ` · Hole ${selected.hole}` : ""}`}
+                  subtitle={SOURCE_LABEL[selected.source]}
+                  area={Number(selected.area_m2 ?? 0)}
+                  initial={selected}
+                  busy={busy}
+                  readOnly={!canEdit}
+                  editing={editing}
+                  onEditShape={startEdit}
+                  onCancel={() => {
+                    if (editing) {
+                      stopEdit();
+                      router.refresh();
+                    }
                     setSelectedId(null);
-                    return "Outline removed.";
-                  })
-                }
-                onSave={(kind, hole, name) =>
-                  run(async () => {
-                    const geom = editing ? editedShape() : selected.geom;
-                    if (editing) stopEdit();
-                    must(
-                      await saveFeatureAction(courseId, selected.id, {
-                        kind,
-                        hole,
-                        name,
-                        geom: roundShape(geom ?? selected.geom),
-                      }),
-                    );
-                    return "Saved.";
-                  })
-                }
-              />
-            ) : (
-              <>
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold">Course drawing</span>
-                  <span className="text-sm text-[var(--ink-3)]">
-                    {features.length
-                      ? `${features.length} outlines · ${fmtAcres(totalM2)} acres`
-                      : "Nothing drawn yet"}
-                  </span>
-                </div>
-                {totals.length > 0 && (
-                  <table className="w-full max-w-[420px] text-sm">
-                    <thead>
-                      <tr className="text-left text-[11px] uppercase tracking-wide text-[var(--ink-3)]">
-                        <th className="py-1 font-medium">Feature</th>
-                        <th className="py-1 text-right font-medium">Count</th>
-                        <th className="py-1 text-right font-medium">Acres</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {totals.map((t) => (
-                        <tr
-                          key={t.key}
-                          className="border-t border-[var(--hair)]"
-                        >
-                          <td className="py-1.5">
-                            <span
-                              className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle"
-                              style={{
-                                background: t.fill,
-                                border: `1px solid ${t.line}`,
-                              }}
-                            />
-                            {t.label}
-                          </td>
-                          <td className="mono py-1.5 text-right">{t.n}</td>
-                          <td className="mono py-1.5 text-right">
-                            {fmtAcres(t.m2)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-                {canEdit && center && features.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {features.length > 0 && (
-                      <button
-                        className="btn text-[var(--bad)]"
-                        disabled={busy}
-                        onClick={() => {
-                          if (confirm("Remove the whole course drawing?"))
-                            run(async () => {
-                              must(await clearDrawingAction(courseId));
-                              return "Drawing cleared.";
-                            });
-                        }}
-                      >
-                        Clear all
-                      </button>
-                    )}
+                  }}
+                  onDelete={() =>
+                    run(async () => {
+                      must(await deleteFeatureAction(courseId, selected.id));
+                      setSelectedId(null);
+                      return "Outline removed.";
+                    })
+                  }
+                  onSave={(kind, hole, name) =>
+                    run(async () => {
+                      const geom = editing ? editedShape() : selected.geom;
+                      if (editing) stopEdit();
+                      must(
+                        await saveFeatureAction(courseId, selected.id, {
+                          kind,
+                          hole,
+                          name,
+                          geom: roundShape(geom ?? selected.geom),
+                        }),
+                      );
+                      return "Saved.";
+                    })
+                  }
+                />
+              ) : (
+                <>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold">Course drawing</span>
+                    <span className="text-sm text-[var(--ink-3)]">
+                      {features.length
+                        ? `${features.length} outlines · ${fmtAcres(totalM2)} acres`
+                        : "Nothing drawn yet"}
+                    </span>
                   </div>
-                ) : null}
-                <p className="text-xs text-[var(--ink-3)]">
-                  Pulling from OpenStreetMap replaces earlier OpenStreetMap
-                  outlines. Importing a file (a zipped shapefile, GeoJSON or
-                  KML, such as Turflogic&rsquo;s traced features) replaces the
-                  last import. Outlines drawn here are kept. Click any outline
-                  to set what it is, its hole, or reshape it.
-                </p>
-              </>
-            )}
-            {msg && (
-              <p
-                role={msg.bad ? "alert" : "status"}
-                className={`text-sm ${msg.bad ? "text-[var(--bad)]" : "text-[var(--ok)]"}`}
-              >
-                {msg.text}
-              </p>
-            )}
-          </div>
-        )}
-
-        {open === "pogo" && pogo.length > 0 && (
-          <div className="flex flex-col gap-3 border-t border-[var(--hair)] p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold">POGO readings</span>
-              <span className="text-sm text-[var(--ink-3)]">
-                Latest reading of each zone, with POGO&rsquo;s heatmap
-              </span>
-            </div>
-            <div role="group" aria-label="Measure" className="flex flex-wrap gap-1.5">
-              {POGO_MEASURES.map((m) => (
-                <button
-                  key={m.attr}
-                  type="button"
-                  aria-pressed={pogoAttr === m.attr}
-                  onClick={() => setPogoAttr(m.attr)}
-                  className={`min-h-[32px] rounded-full border px-3 text-[13px] font-semibold ${pogoAttr === m.attr ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--hair)] text-[var(--ink-2)]"}`}
+                  {totals.length > 0 && (
+                    <table className="w-full max-w-[420px] text-sm">
+                      <thead>
+                        <tr className="text-left text-[11px] uppercase tracking-wide text-[var(--ink-3)]">
+                          <th className="py-1 font-medium">Feature</th>
+                          <th className="py-1 text-right font-medium">Count</th>
+                          <th className="py-1 text-right font-medium">Acres</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {totals.map((t) => (
+                          <tr
+                            key={t.key}
+                            className="border-t border-[var(--hair)]"
+                          >
+                            <td className="py-1.5">
+                              <span
+                                className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle"
+                                style={{
+                                  background: t.fill,
+                                  border: `1px solid ${t.line}`,
+                                }}
+                              />
+                              {t.label}
+                            </td>
+                            <td className="mono py-1.5 text-right">{t.n}</td>
+                            <td className="mono py-1.5 text-right">
+                              {fmtAcres(t.m2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  {canEdit && center && features.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {features.length > 0 && (
+                        <button
+                          className="btn text-[var(--bad)]"
+                          disabled={busy}
+                          onClick={() => {
+                            if (confirm("Remove the whole course drawing?"))
+                              run(async () => {
+                                must(await clearDrawingAction(courseId));
+                                return "Drawing cleared.";
+                              });
+                          }}
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+                  ) : null}
+                  <p className="text-xs text-[var(--ink-3)]">
+                    Pulling from OpenStreetMap replaces earlier OpenStreetMap
+                    outlines. Importing a file (a zipped shapefile, GeoJSON or
+                    KML, such as Turflogic&rsquo;s traced features) replaces the
+                    last import. Outlines drawn here are kept. Click any outline
+                    to set what it is, its hole, or reshape it.
+                  </p>
+                </>
+              )}
+              {msg && (
+                <p
+                  role={msg.bad ? "alert" : "status"}
+                  className={`text-sm ${msg.bad ? "text-[var(--bad)]" : "text-[var(--ok)]"}`}
                 >
-                  {m.label}
-                </button>
-              ))}
+                  {msg.text}
+                </p>
+              )}
             </div>
-            <div className="flex flex-wrap gap-3 text-xs text-[var(--ink-2)]">
-              {POGO_RATINGS.map(([label, color]) => (
-                <span key={label} className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
-                  {label}
-                </span>
-              ))}
-            </div>
-            <p className="text-xs text-[var(--ink-3)]">
-              Ratings use the course&rsquo;s targets in POGO TurfPro. Hover a
-              zone for its reading. Full tables are under Intelligence.
-            </p>
-          </div>
-        )}
+          )}
 
-        {selectedLayer && selectedLayer.id !== "pogo" && (
-          <div className="border-t border-[var(--hair)] p-4">
-            <div className="flex items-center gap-2">
-              <span
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ background: selectedLayer.color }}
-              />
-              <span className="font-semibold">{selectedLayer.title}</span>
+          {open === "pogo" && pogo.length > 0 && (
+            <div className="flex flex-col gap-3 border-t border-[var(--hair)] p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">POGO readings</span>
+                <span className="text-sm text-[var(--ink-3)]">
+                  Latest reading of each zone, with POGO&rsquo;s heatmap
+                </span>
+              </div>
+              <div
+                role="group"
+                aria-label="Measure"
+                className="flex flex-wrap gap-1.5"
+              >
+                {POGO_MEASURES.map((m) => (
+                  <button
+                    key={m.attr}
+                    type="button"
+                    aria-pressed={pogoAttr === m.attr}
+                    onClick={() => setPogoAttr(m.attr)}
+                    className={`min-h-[32px] rounded-full border px-3 text-[13px] font-semibold ${pogoAttr === m.attr ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--hair)] text-[var(--ink-2)]"}`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-3 text-xs text-[var(--ink-2)]">
+                {POGO_RATINGS.map(([label, color]) => (
+                  <span
+                    key={label}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-sm"
+                      style={{ background: color }}
+                    />
+                    {label}
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs text-[var(--ink-3)]">
+                Ratings use the course&rsquo;s targets in POGO TurfPro. Hover a
+                zone for its reading. Full tables are under Intelligence.
+              </p>
             </div>
-            <p className="mt-1 text-sm text-[var(--ink-3)]">
-              Nothing on the map yet. This layer fills in from{" "}
-              {selectedLayer.source}. More detail for each item is coming.
-            </p>
-          </div>
-        )}
+          )}
+
+          {selectedLayer && selectedLayer.id !== "pogo" && (
+            <div className="border-t border-[var(--hair)] p-4">
+              <div className="flex items-center gap-2">
+                <span
+                  className="h-2.5 w-2.5 rounded-full"
+                  style={{ background: selectedLayer.color }}
+                />
+                <span className="font-semibold">{selectedLayer.title}</span>
+              </div>
+              <p className="mt-1 text-sm text-[var(--ink-3)]">
+                Nothing on the map yet. This layer fills in from{" "}
+                {selectedLayer.source}. More detail for each item is coming.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -968,5 +1065,11 @@ function roundShape(g: Shape): Shape {
 }
 
 function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  return s.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
 }
