@@ -45,6 +45,28 @@ export default function SignInPage() {
     if (step === "code") boxes.current[0]?.focus();
   }, [step]);
 
+  // One-time sign-in link made by Spectre staff (a Clerk sign-in token), for
+  // someone whose text or email code isn't arriving: /sign-in?__clerk_ticket=...
+  const ticketTried = useRef(false);
+  useEffect(() => {
+    const ticket = new URLSearchParams(window.location.search).get("__clerk_ticket");
+    if (!ticket || ticketTried.current) return;
+    ticketTried.current = true;
+    (async () => {
+      setBusy(true);
+      const { error: err } = await signIn.ticket({ ticket });
+      if (err) {
+        setBusy(false);
+        return setError(explain(err));
+      }
+      const done = await signIn.finalize();
+      setBusy(false);
+      if (done.error) return setError(explain(done.error));
+      router.replace("/");
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function pickLang(l: Lang) {
     setLang(l);
     try {
